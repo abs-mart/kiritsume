@@ -55,7 +55,7 @@ button.ghost { background: none; color: var(--sub); }
 #time { font-variant-numeric: tabular-nums; font-size: 16px; }
 
 #timeline {
-  position: relative; height: 72px; margin: 14px 0 6px;
+  position: relative; height: 100px; margin: 14px 0 6px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
   overflow: hidden; cursor: pointer; user-select: none; touch-action: none;
 }

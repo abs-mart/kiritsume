@@ -1,5 +1,6 @@
 import { openMedia, exportCut, resolveClips, nearestKey, UserError } from './engine.js';
 import { BufferTarget, StreamTarget } from './vendor/mediabunny.min.mjs';
+import { makePeaks, drawPeaks } from './peaks.js';
 
 const $ = (id) => document.getElementById(id);
 const video = $('video');
@@ -114,6 +115,7 @@ async function loadFile(file) {
   say('');
   changed(0);
   makeThumbs();
+  makeWave();
 }
 
 // ---------- カットと削除 ----------
@@ -387,6 +389,25 @@ async function makeThumbs() {
   v.removeAttribute('src');
   v.load();
 }
+// 音の波形。タイムラインの下の帯に、クリップごとに描く。
+const PEAK_RATE = 50; // 1秒あたりの細かさ
+let waveJob = 0;
+async function makeWave() {
+  const job = ++waveJob;
+  const m = st.media;
+  st.peaks = null;
+  if (!m.audio) return;
+  try {
+    if (!(await m.audio.canDecode())) return;
+    const peaks = await makePeaks(m.audio, m.duration, PEAK_RATE, {
+      stale: () => job !== waveJob,
+      onPart: (p) => { st.peaks = p; queueStrip(); },
+    });
+    if (peaks && job === waveJob) { st.peaks = peaks; queueStrip(); }
+  } catch { /* 波形が出せなくても、編集と書き出しはできる */ }
+}
+const WAVE_H = 28; // 波形の帯の高さ
+
 function queueStrip() {
   const m = st.media;
   if (!m) return;
@@ -397,7 +418,8 @@ function queueStrip() {
   const g = cv.getContext('2d');
   g.scale(dpr, dpr);
   const pps = W / scale(); // 1秒あたりの横幅
-  const tw = Math.max(40, H * (m.width / m.height));
+  const WH = m.audio ? WAVE_H : 0, TH = H - WH; // 上がコマ、下が波形
+  const tw = Math.max(40, TH * (m.width / m.height));
   const thumbs = st.thumbs ?? [];
   for (const { r, off, len, ghost } of layout()) {
     const x0 = off * pps + 1.5, w = len * pps - 3;
@@ -413,7 +435,12 @@ function queueStrip() {
       const t = r.start + ((k + 0.5) * tw) / pps;
       let best = thumbs[0];
       for (const th of thumbs) if (Math.abs(th.t - t) < Math.abs(best.t - t)) best = th;
-      g.drawImage(best.cv, x0 + k * tw, 0, tw, H);
+      g.drawImage(best.cv, x0 + k * tw, 0, tw, TH);
+    }
+    if (WH) {
+      g.fillStyle = '#121722';
+      g.fillRect(x0, TH, w, WH);
+      if (st.peaks) drawPeaks(g, st.peaks, PEAK_RATE, x0, TH + 1, Math.ceil(w), WH - 4, (x) => r.start + x / pps, '#6fd39a');
     }
     g.restore();
   }
@@ -449,6 +476,11 @@ function stepKey(dir) {
   const stops = [...st.marks, ...st.R.map((r) => r.off), st.total].sort((a, b) => a - b);
   const t = st.out;
   seekOut(dir < 0 ? (stops.reverse().find((k) => k < t - 0.01) ?? 0) : (stops.find((k) => k > t + 0.01) ?? st.total));
+}
+function goEdge(end) {
+  if (!st.media || st.busy) return;
+  video.pause();
+  seekOut(end ? st.total : 0);
 }
 function stepFrame(dir) {
   video.pause();
@@ -565,6 +597,8 @@ addEventListener('drop', (e) => {
 });
 
 $('btnPlay').onclick = togglePlay;
+$('btnStart').onclick = () => goEdge(false);
+$('btnEnd').onclick = () => goEdge(true);
 $('btnPrevKey').onclick = () => stepKey(-1);
 $('btnNextKey').onclick = () => stepKey(1);
 $('btnPrevFrame').onclick = () => stepFrame(-1);
@@ -592,6 +626,7 @@ addEventListener('keydown', (e) => {
   if (e.target.matches('input[type=range], input[type=radio]') && e.key.startsWith('Arrow')) return;
   const map = {
     ' ': togglePlay, ArrowLeft: () => stepFrame(-1), ArrowRight: () => stepFrame(1),
+    Home: () => goEdge(false), End: () => goEdge(true),
     c: cutHere, s: cutHere, x: deletePicked, Delete: deletePicked, Backspace: deletePicked,
   };
   const fn = map[e.key.length === 1 ? e.key.toLowerCase() : e.key];

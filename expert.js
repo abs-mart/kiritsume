@@ -1,6 +1,7 @@
 // エキスパートモードの画面。タイムラインは「映像」1本（すき間なく詰まる）と「音」1本（好きな位置に置ける）。
 import { BufferTarget, StreamTarget } from './vendor/mediabunny.min.mjs';
 import { openAsset, exportProject, UserError } from './expert-engine.js';
+import { makePeaks, drawPeaks } from './peaks.js';
 import {
   TR, LOOKS, MOTION_KEYS, MOTION_DEF, MASTER_DEF, motionAt, hasColor, trLen, endLen, packV, buildV, compose, gainAt, clipGain, masterChain,
   parseSrt,
@@ -19,6 +20,7 @@ const say = (text, err = false) => { $('msg').textContent = text; $('msg').class
 const MIN = 0.1;        // クリップのいちばん短い長さ（秒）
 const IMG_LEN = 5;      // 画像を置いたときの長さ（秒）
 const PEAK_RATE = 50;   // 波形の細かさ（1秒あたり）
+const WAVE_H = 22;     // 映像クリップの下に出す、中の音の波形の高さ
 
 const st = {
   assets: [],           // 素材 { id, kind, name, file, url, w, h, fps, t0, duration, els, thumbs, peaks, ... }
@@ -144,9 +146,9 @@ async function addFiles(files) {
     }
     addClip(a);
     added.push(a.name);
-    if (a.kind === 'video') makeThumbs(a);
+    if (a.kind === 'video') { makeThumbs(a); makeVideoPeaks(a); }
     else if (a.kind === 'image') makeImageThumb(a);
-    else makePeaks(a);
+    else makeAudioPeaks(a);
   }
   if (st.assets.length || st.clips.length) { $('drop').hidden = true; $('editor').hidden = false; }
   sizePreview();
@@ -205,7 +207,15 @@ function makeImageThumb(a) {
   cv.getContext('2d').drawImage(a.bitmap, 0, 0, cv.width, cv.height);
   a.thumbs.push({ t: 0, cv });
 }
-async function makePeaks(a) {
+/** 動画の中の音の波形。映像クリップの下の帯に描く。 */
+async function makeVideoPeaks(a) {
+  if (!a.at) return;
+  try {
+    const peaks = await makePeaks(a.at, a.duration, PEAK_RATE, { onPart: (p) => { a.peaks = p; queueClipDraw(); } });
+    if (peaks) { a.peaks = peaks; queueClipDraw(); }
+  } catch { /* 波形が出せなくても編集はできる */ }
+}
+async function makeAudioPeaks(a) {
   if (a.file.size > 300e6) return;
   try {
     const buf = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(await a.file.arrayBuffer());
@@ -293,6 +303,7 @@ function stepPoint(dir) {
   revealHead();
 }
 function stepFrame(dir) { pause(); setT(q(st.t) + dir / fps()); revealHead(); }
+function goEdge(end) { pause(); setT(end ? total() : 0); revealHead(); }
 
 // ---------- スナップ ----------
 function snapT(t, opt = {}) {
@@ -1064,7 +1075,7 @@ function drawClips() {
     if (!c) continue;
     const a = A(c.asset);
     if (!a) continue; // 文字クリップに絵はない
-    const L = c.start * st.pps, W = c.dur * st.pps, H = c.track === 'v' ? 54 : 40;
+    const L = c.start * st.pps, W = c.dur * st.pps, H = c.track === 'v' ? 76 : 40;
     const x0 = Math.max(0, sl - L - 60), x1 = Math.min(W, sl + vw - L + 60);
     const cv = el.firstChild;
     if (x1 <= x0) { cv.width = 0; continue; }
@@ -1074,24 +1085,24 @@ function drawClips() {
     cv.height = Math.ceil(H * dpr);
     const g = cv.getContext('2d');
     g.scale(dpr, dpr);
+    const srcAt = (x) => c.in + ((x0 + x) / st.pps) * spd(c);
     if (a.kind === 'audio') {
-      if (!a.peaks) continue;
-      g.fillStyle = '#6fd39a';
-      for (let x = 0; x < x1 - x0; x++) {
-        const i0 = Math.floor((c.in + ((x0 + x) / st.pps) * spd(c)) * PEAK_RATE);
-        const i1 = Math.max(i0 + 1, Math.floor((c.in + ((x0 + x + 1) / st.pps) * spd(c)) * PEAK_RATE));
-        let m = 0;
-        for (let i = i0; i < i1 && i < a.peaks.length; i++) if (a.peaks[i] > m) m = a.peaks[i];
-        const hh = Math.max(1, m * (H - 6));
-        g.fillRect(x, (H - hh) / 2, 1, hh);
+      if (a.peaks) drawPeaks(g, a.peaks, PEAK_RATE, 0, 2, x1 - x0, H - 4, srcAt, '#6fd39a');
+    } else {
+      const WH = a.at ? WAVE_H : 0, TH = H - WH; // 動画は、上がコマ、下が中の音の波形
+      if (a.thumbs.length) {
+        const tw = TH * a.w / a.h;
+        for (let k = Math.floor(x0 / tw); k * tw < x1; k++) {
+          const t = c.in + (((k + 0.5) * tw) / st.pps) * spd(c);
+          let best = a.thumbs[0];
+          for (const th of a.thumbs) if (Math.abs(th.t - t) < Math.abs(best.t - t)) best = th;
+          g.drawImage(best.cv, k * tw - x0, 0, tw, TH);
+        }
       }
-    } else if (a.thumbs.length) {
-      const tw = H * a.w / a.h;
-      for (let k = Math.floor(x0 / tw); k * tw < x1; k++) {
-        const t = c.in + (((k + 0.5) * tw) / st.pps) * spd(c);
-        let best = a.thumbs[0];
-        for (const th of a.thumbs) if (Math.abs(th.t - t) < Math.abs(best.t - t)) best = th;
-        g.drawImage(best.cv, k * tw - x0, 0, tw, H);
+      if (WH) {
+        g.fillStyle = '#121722';
+        g.fillRect(0, TH, x1 - x0, WH);
+        if (a.peaks) drawPeaks(g, a.peaks, PEAK_RATE, 0, TH + 1, x1 - x0, WH - 3, srcAt, '#6fd39a');
       }
     }
   }
@@ -1280,6 +1291,8 @@ addEventListener('drop', (e) => {
 });
 
 $('btnPlay').onclick = togglePlay;
+$('btnStart').onclick = () => goEdge(false);
+$('btnEnd').onclick = () => goEdge(true);
 $('btnPrevPt').onclick = () => stepPoint(-1);
 $('btnNextPt').onclick = () => stepPoint(1);
 $('btnPrevFrame').onclick = () => stepFrame(-1);
@@ -1312,6 +1325,7 @@ addEventListener('keydown', (e) => {
   const map = {
     t: addText, ' ': togglePlay, ArrowLeft: () => stepFrame(-1), ArrowRight: () => stepFrame(1),
     ArrowUp: () => stepPoint(-1), ArrowDown: () => stepPoint(1),
+    Home: () => goEdge(false), End: () => goEdge(true),
     c: cutHere, s: cutHere, x: deleteSel, Delete: deleteSel, Backspace: deleteSel,
     m: addMarker, n: () => { st.snap = !st.snap; render(); },
     '+': () => setZoom(st.pps * 1.4), ';': () => setZoom(st.pps * 1.4), '-': () => setZoom(st.pps / 1.4),
