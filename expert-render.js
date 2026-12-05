@@ -193,15 +193,21 @@ export function compose(g, W, H, t, act, drawRaw, texts = []) {
   // x.rect＝その絵が画面のどこに収まるか [x, y, 幅, 高さ]（切り抜きに使う）
   const draw = (x, ctx) => {
     let src = null;
-    if (hasColor(x.c.color)) {
-      const sc = scratchFor(W, H, 'grade');
-      const sg = sc.getContext('2d');
-      sg.clearRect(0, 0, W, H);
-      drawRaw(x, sg);
-      src = grade(sc, W, H, x.c.color);
-    }
-    const put = () => { if (src) ctx.drawImage(src, 0, 0); else drawRaw(x, ctx); };
     const m = x.c.xf || x.c.kf?.length ? motionAt(x.c, t - x.c.start) : null;
+    if (hasColor(x.c.color)) {
+      // 拡大するときは、その分だけ細かい下書きにしてから色をかける（そのままだと、引き伸ばしてぼやける）
+      const k = m && !isStill(m) ? Math.max(1, Math.min(m.scale / 100, 4096 / Math.max(W, H))) : 1;
+      const SW = Math.round(W * k), SH = Math.round(H * k);
+      const sc = scratchFor(SW, SH, 'grade');
+      const sg = sc.getContext('2d');
+      sg.setTransform(1, 0, 0, 1, 0, 0);
+      sg.clearRect(0, 0, SW, SH);
+      sg.scale(SW / W, SH / H);
+      drawRaw(x, sg);
+      sg.setTransform(1, 0, 0, 1, 0, 0);
+      src = grade(sc, SW, SH, x.c.color);
+    }
+    const put = () => { if (src) ctx.drawImage(src, 0, 0, W, H); else drawRaw(x, ctx); };
     if (!m || isStill(m)) { put(); return; }
     ctx.save();
     ctx.translate(W / 2 + (m.x / 100) * W, H / 2 + (m.y / 100) * H);

@@ -358,6 +358,29 @@ inner.addEventListener('pointerdown', (e) => {
 
 inner.addEventListener('pointermove', (e) => {
   if (!drag) return;
+  lastMove = { clientX: e.clientX };
+  onMove(lastMove);
+  if (!autoRaf) autoRaf = requestAnimationFrame(autoScroll);
+});
+
+// ドラッグ中に、タイムラインの左右の端へ近づけたら、その方向へ自動で流す（端に近いほど速く）
+let lastMove = null, autoRaf = 0;
+function autoScroll() {
+  autoRaf = 0;
+  if (!drag || !lastMove) return;
+  const r = tl.getBoundingClientRect(), x = lastMove.clientX, EDGE = 40;
+  let v = 0;
+  if (x < r.left + EDGE) v = -Math.min(24, Math.ceil((r.left + EDGE - x) / 3));
+  else if (x > r.right - EDGE) v = Math.min(24, Math.ceil((x - (r.right - EDGE)) / 3));
+  if (!v) return;
+  const before = tl.scrollLeft;
+  tl.scrollLeft = Math.max(0, before + v);
+  if (tl.scrollLeft === before) return; // もう端まで来ている
+  onMove(lastMove);
+  autoRaf = requestAnimationFrame(autoScroll);
+}
+
+function onMove(e) {
   const tp = xToT(e.clientX);
   if (drag.type === 'scrub') { setT(snapT(tp, { head: false, px: 6 })); return; }
   if (!drag.moved && Math.abs(e.clientX - (drag.x0 ?? e.clientX)) < 4 && drag.type !== 'mk') return;
@@ -412,12 +435,13 @@ inner.addEventListener('pointermove', (e) => {
     c.start = place(c, Math.max(0, q(want)));
   }
   render();
-});
+}
 
 function endDrag(e) {
   if (!drag) return;
   const d = drag;
   drag = null;
+  lastMove = null;
   $('snapLine').hidden = true;
   if (d.type === 'mk') {
     if (d.moved && d.m.t !== d.orig) commit('マーカーを移動');
