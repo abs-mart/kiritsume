@@ -1,0 +1,91 @@
+:root {
+  --bg: #15171c;
+  --panel: #1e2128;
+  --line: #333843;
+  --text: #e8eaee;
+  --sub: #9aa1ad;
+  --accent: #4f9cff;
+  --cut: #ff5a5a;
+  --sel: #ffd24a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.6 -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+}
+header {
+  display: flex; align-items: center; gap: 16px;
+  padding: 10px 20px; border-bottom: 1px solid var(--line);
+}
+h1 { font-size: 17px; margin: 0; }
+#fileInfo { color: var(--sub); font-size: 13px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+main { max-width: 1100px; margin: 0 auto; padding: 20px; }
+
+button {
+  font: inherit; color: var(--text); background: #2a2e38;
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px 14px; cursor: pointer;
+}
+button:hover:not(:disabled) { background: #343946; }
+button:disabled { opacity: .4; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.primary:hover:not(:disabled) { background: #6aabff; }
+button.danger { border-color: var(--cut); color: #ffb3b3; }
+button.ghost { background: none; color: var(--sub); }
+
+#drop {
+  border: 2px dashed var(--line); border-radius: 16px;
+  padding: 80px 20px; text-align: center; color: var(--sub);
+}
+#drop.over { border-color: var(--accent); background: #1a2233; }
+#drop .big { font-size: 22px; color: var(--text); margin: 0 0 8px; }
+.note { color: var(--sub); font-size: 13px; margin: 6px 0; }
+
+#stage { background: #000; border-radius: 10px; overflow: hidden; display: flex; justify-content: center; }
+#video { max-width: 100%; max-height: 52vh; display: block; }
+
+.row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
+.spacer { flex: 1; }
+#time { font-variant-numeric: tabular-nums; font-size: 16px; }
+
+#timeline {
+  position: relative; height: 72px; margin: 14px 0 6px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  overflow: hidden; cursor: pointer; user-select: none; touch-action: none;
+}
+#strip { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .85; }
+#keys, #cuts { position: absolute; inset: 0; pointer-events: none; }
+#keys i { position: absolute; bottom: 0; width: 1px; height: 8px; background: #fff9; }
+#cuts i {
+  position: absolute; top: 0; bottom: 0;
+  background: repeating-linear-gradient(135deg, #ff5a5acc 0 6px, #7a1f1fcc 6px 12px);
+  border-left: 2px solid var(--cut); border-right: 2px solid var(--cut);
+}
+#sel {
+  position: absolute; top: 0; bottom: 0; pointer-events: none;
+  background: #ffd24a44; border-left: 2px solid var(--sel); border-right: 2px solid var(--sel);
+}
+#head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; pointer-events: none; box-shadow: 0 0 4px #000; }
+
+#cutList { display: flex; flex-wrap: wrap; gap: 8px; }
+#cutList span {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: #3a2226; border: 1px solid #6b2f36; border-radius: 999px;
+  padding: 2px 4px 2px 12px; font-size: 13px; font-variant-numeric: tabular-nums;
+}
+#cutList button { border: 0; background: none; padding: 0 8px; color: #ffb3b3; }
+
+.panels { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 18px; }
+@media (max-width: 760px) { .panels { grid-template-columns: 1fr; } }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; }
+.panel h2 { font-size: 14px; margin: 0; color: var(--sub); font-weight: 600; }
+#gain { flex: 1; min-width: 140px; accent-color: var(--accent); }
+#gainLabel { width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
+.modes label { margin-right: 10px; }
+progress { width: 100%; height: 10px; accent-color: var(--accent); }
+#outInfo { color: var(--sub); font-size: 13px; }
+#msg { min-height: 1.6em; color: var(--sel); }
+#msg.err { color: #ff8a8a; }
