@@ -4,6 +4,7 @@ import {
   VideoSampleSink, AudioSampleSink, CanvasSource, AudioSampleSource, AudioSample,
   canEncodeVideo, canEncodeAudio,
 } from './vendor/mediabunny.min.mjs';
+import { buildV, compose, gainAt, gainPoints } from './expert-render.js';
 
 export class UserError extends Error {}
 
@@ -127,46 +128,53 @@ export async function exportProject({ proj, clips, assets, target, onProgress, s
     const s = Math.min(w / sw, h / sh);
     return [(w - sw * s) / 2, (h - sh * s) / 2, sw * s, sh * s];
   };
-  const black = () => { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h); };
+  const q = (t) => Math.round(t * fps) / fps;
+  const info = buildV(vClips, q).map((x) => ({
+    ...x, a: A.get(x.c.asset),
+    n0: Math.round(x.c.start * fps), n1: Math.min(frames, Math.round((x.c.start + x.c.dur) * fps)),
+  }));
+  const draw = (x, g) => {
+    if (x.a.kind === 'image') g.drawImage(x.a.bitmap, ...fit(x.a.w, x.a.h));
+    else x.sample?.draw(g, ...fit(x.a.w, x.a.h));
+  };
 
   const videoGen = (async function* () {
-    let n = 0;
-    const emit = async () => {
-      check();
-      await vSource.add(n / fps, 1 / fps);
-      n++;
-      onProgress?.(Math.min(1, n / frames));
-    };
-    const vSinks = new Map();
-    for (const c of vClips) {
-      const a = A.get(c.asset);
-      const n1 = Math.min(frames, Math.round((c.start + c.dur) * fps));
-      const n0 = Math.round(c.start * fps);
-      if (n < n0) { black(); while (n < n0) { await emit(); yield n / fps; } }
-      if (a.kind === 'image') {
-        black();
-        ctx.drawImage(a.bitmap, ...fit(a.w, a.h));
-        while (n < n1) { await emit(); yield n / fps; }
-      } else {
-        let sink = vSinks.get(a.id);
-        if (!sink) vSinks.set(a.id, sink = new VideoSampleSink(a.vt));
-        const times = [];
-        for (let k = n; k < n1; k++) times.push(Math.min(a.duration - 1e-3, c.in + (k / fps - c.start) + 1e-4));
-        for await (const s of sink.samplesAtTimestamps(times)) {
-          try {
-            black();
-            if (s) s.draw(ctx, ...fit(a.w, a.h));
-            await emit();
-            yield n / fps;
-          } finally { s?.close(); }
+    const its = new Map(); // 動画クリップごとの、コマを順に取り出す口
+    try {
+      for (let n = 0; n < frames; n++) {
+        check();
+        const t = n / fps;
+        const act = info.filter((x) => n >= x.n0 && n < x.n1);
+        try {
+          for (const x of act) {
+            if (x.a.kind === 'image') continue;
+            let it = its.get(x.c.id);
+            if (!it) {
+              const times = [];
+              for (let k = n; k < x.n1; k++) times.push(Math.min(x.a.duration - 1e-3, x.c.in + (k / fps - x.c.start) + 1e-4));
+              it = new VideoSampleSink(x.a.vt).samplesAtTimestamps(times)[Symbol.asyncIterator]();
+              its.set(x.c.id, it);
+            }
+            x.sample = (await it.next()).value ?? null;
+          }
+          compose(ctx, w, h, t, act, draw);
+          await vSource.add(t, 1 / fps);
+        } finally {
+          for (const x of act) { x.sample?.close(); x.sample = null; }
         }
+        for (const x of act) {
+          if (n + 1 >= x.n1 && its.has(x.c.id)) { await its.get(x.c.id).return?.(); its.delete(x.c.id); }
+        }
+        onProgress?.(Math.min(1, (n + 1) / frames));
+        yield (n + 1) / fps;
       }
+    } finally {
+      for (const it of its.values()) await it.return?.().catch(() => {});
     }
-    if (n < frames) { black(); while (n < frames) { await emit(); yield n / fps; } }
   })();
 
   const gens = [videoGen];
-  const aClips = clips.map((c) => ({ c, a: A.get(c.asset) })).filter((x) => x.a.at);
+  const aClips = clips.map((c) => ({ c, a: A.get(c.asset), x: info.find((x) => x.c === c) })).filter((x) => x.a.at);
   if (aClips.length) {
     if (!(await canEncodeAudio('aac', { numberOfChannels: CH, sampleRate: RATE, bitrate: 192e3 }))) {
       throw new UserError('このブラウザでは音の書き出しができません');
@@ -182,7 +190,7 @@ export async function exportProject({ proj, clips, assets, target, onProgress, s
         const base = Math.max(0, c0 - PRE);
         const len = Math.max(1, Math.round((c1 - base) * RATE));
         const oc = new OfflineAudioContext(CH, len, RATE);
-        for (const { c, a } of aClips) {
+        for (const { c, a, x } of aClips) {
           const s0 = Math.max(base, c.start), s1 = Math.min(c1, c.start + c.dur);
           if (s1 - s0 <= 0) continue;
           let sink = aSinks.get(a.id);
@@ -190,7 +198,15 @@ export async function exportProject({ proj, clips, assets, target, onProgress, s
           const buf = await decodeRange(sink, a, c.in + s0 - c.start, c.in + s1 - c.start);
           if (!buf) continue;
           const node = new AudioBufferSourceNode(oc, { buffer: buf });
-          node.connect(oc.destination);
+          if (x && (x.head || x.tail)) {
+            // つなぎの間の音の上げ下げ
+            const gn = oc.createGain();
+            gn.gain.setValueAtTime(gainAt(x, s0), 0);
+            for (const bp of [s0, ...gainPoints(x).filter((v) => v > s0 && v < s1).sort((p, r) => p - r), s1]) {
+              gn.gain.linearRampToValueAtTime(gainAt(x, bp), Math.max(0, bp - base));
+            }
+            node.connect(gn).connect(oc.destination);
+          } else node.connect(oc.destination);
           node.start(s0 - base);
         }
         const out = await oc.startRendering();

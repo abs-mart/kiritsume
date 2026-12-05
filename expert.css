@@ -73,4 +73,18 @@ button.toggle.on { border-color: var(--sel); color: var(--sel); }
 #playhead::before { content: ''; position: absolute; left: -5px; top: 0; border: 6px solid transparent; border-top: 9px solid #ff5a5a; }
 #snapLine { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--sel); pointer-events: none; z-index: 5; }
 
-#exportPane { margin-top: 14px; }
+#bottom { margin-top: 14px; grid-template-columns: 3fr 2fr; }
+@media (max-width: 760px) { #bottom { grid-template-columns: 1fr; } }
+#inspector .lbl { width: 96px; font-size: 13px; }
+#inspector select {
+  font: inherit; color: var(--text); background: #2a2e38; border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px;
+}
+#inspector input[type=range] { width: 160px; accent-color: var(--accent); }
+
+/* つなぎの印（クリップの上に重ねる） */
+.trMark {
+  position: absolute; top: 4px; bottom: 4px; z-index: 4; pointer-events: none; border-radius: 4px;
+  border: 1px solid #fff; background: linear-gradient(to bottom right, #fff0 49%, #fff 49%, #fff 51%, #fff0 51%), #0006;
+}
+.trMark.black { background: linear-gradient(to right, #0000, #000 50%, #0000); }
+.trMark.white { background: linear-gradient(to right, #fff0, #fff 50%, #fff0); }

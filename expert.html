@@ -78,14 +78,35 @@
     </div>
     <p id="hint" class="note"></p>
 
-    <div class="panel" id="exportPane">
-      <h2>書き出し（mp4）</h2>
-      <div class="row">
-        <button id="btnExport" class="primary">書き出す</button>
-        <button id="btnCancel" hidden>中止</button>
-        <span id="outInfo"></span>
+    <div class="panels" id="bottom">
+      <div class="panel" id="inspector">
+        <h2>つなぎ</h2>
+        <p id="trNone" class="note">映像のクリップを選ぶと、前のクリップとのつなぎ方を選べます。</p>
+        <div id="trBody" hidden>
+          <div class="row" id="trRowIn">
+            <span class="lbl" id="trLabelIn">前とのつなぎ</span>
+            <select id="trTypeIn"></select>
+            <input id="trDurIn" type="range" min="0.2" max="3" step="0.1" value="1">
+            <span id="trSecIn" class="note"></span>
+          </div>
+          <div class="row" id="trRowOut">
+            <span class="lbl" id="trLabelOut">終わり</span>
+            <select id="trTypeOut"></select>
+            <input id="trDurOut" type="range" min="0.2" max="3" step="0.1" value="1">
+            <span id="trSecOut" class="note"></span>
+          </div>
+        </div>
       </div>
-      <progress id="progress" value="0" max="1" hidden></progress>
+
+      <div class="panel" id="exportPane">
+        <h2>書き出し（mp4）</h2>
+        <div class="row">
+          <button id="btnExport" class="primary">書き出す</button>
+          <button id="btnCancel" hidden>中止</button>
+          <span id="outInfo"></span>
+        </div>
+        <progress id="progress" value="0" max="1" hidden></progress>
+      </div>
     </div>
   </section>
   <p id="msg" role="status"></p>

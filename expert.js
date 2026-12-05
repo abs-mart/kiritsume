@@ -1,6 +1,7 @@
 // エキスパートモードの画面。タイムラインは「映像」1本（すき間なく詰まる）と「音」1本（好きな位置に置ける）。
 import { BufferTarget, StreamTarget } from './vendor/mediabunny.min.mjs';
 import { openAsset, exportProject, UserError } from './expert-engine.js';
+import { TR, isOverlap, trLen, endLen, packV, buildV, compose, gainAt } from './expert-render.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -37,13 +38,12 @@ const fps = () => st.proj.fps;
 const q = (t) => Math.round(t * fps()) / fps();
 const total = () => Math.max(0, ...st.clips.map((c) => c.start + c.dur));
 const track = (k) => st.clips.filter((c) => c.track === k).sort((a, b) => a.start - b.start);
-const clipAt = (k, t) => st.clips.find((c) => c.track === k && c.start <= t + 1e-6 && t < c.start + c.dur - 1e-6);
+const covers = (c, t) => c.start <= t + 1e-6 && t < c.start + c.dur - 1e-6;
+/** t に掛かっているクリップ。つなぎで2つ重なっている間は、後から始まった方。 */
+const clipAt = (k, t) => track(k).filter((c) => covers(c, t)).pop();
 
 /** 映像トラックをすき間なく詰める。list を渡すとその順番で並べる。 */
-function pack(list = track('v')) {
-  let t = 0;
-  for (const c of list) { c.start = t; t = q(t + c.dur); }
-}
+function pack(list = track('v')) { packV(list, q); }
 /** 音トラックで、ほかのクリップと重ならない、want にいちばん近い位置。 */
 function place(c, want) {
   const others = track('a').filter((o) => o !== c);
@@ -216,11 +216,15 @@ function cutHere() {
   const t = q(st.t);
   const picked = clip(st.sel);
   const under = (c) => t > c.start + 0.5 / fps() && t < c.start + c.dur - 0.5 / fps();
-  const targets = picked && under(picked) ? [picked] : st.clips.filter(under);
+  let targets = picked && under(picked) ? [picked] : st.clips.filter(under);
+  const vs = targets.filter((c) => c.track === 'v').sort((a, b) => a.start - b.start);
+  targets = targets.filter((c) => c.track !== 'v' || c === vs[vs.length - 1]); // つなぎで重なっている所は、後ろのクリップだけ切る
   if (!targets.length) { say('ここでは切れません（再生位置をクリップの途中に置いてください）', true); return; }
   for (const c of targets) {
     const d = q(t - c.start);
     const right = { ...c, id: 'c' + uid++, start: c.start + d, in: A(c.asset).kind === 'image' ? c.in : c.in + d, dur: c.dur - d };
+    delete right.tr;      // 切った所はそのままつながる
+    delete c.trEnd;
     c.dur = d;
     st.clips.push(right);
   }
@@ -307,7 +311,7 @@ inner.addEventListener('pointerdown', (e) => {
     const r = clipEl.getBoundingClientRect();
     const edge = Math.min(8, r.width / 4);
     const type = e.clientX - r.left < edge ? 'L' : r.right - e.clientX < edge ? 'R' : 'move';
-    drag = { type, c, t0, orig: { ...c }, before: snapshot(), moved: false, x0: e.clientX };
+    drag = { type, c, t0, orig: { ...c }, before: snapshot(), moved: false, x0: e.clientX, order: track('v') };
   } else {
     st.sel = null; st.selMk = null;
     drag = { type: 'scrub' };
@@ -342,7 +346,7 @@ inner.addEventListener('pointermove', (e) => {
       if (next) max = Math.min(max, next.start - o.start);
     }
     c.dur = clamp(q(snapT(o.start + o.dur + d, sOpt) - o.start), Math.min(MIN, max), max);
-    if (isV) pack();
+    if (isV) pack(drag.order);
   } else if (drag.type === 'L') {
     let min = a.kind === 'image' ? -Infinity : -(o.in - a.t0);
     if (!isV) {
@@ -381,7 +385,7 @@ function endDrag(e) {
   if (d.type === 'mk') {
     if (d.moved && d.m.t !== d.orig) commit('マーカーを移動');
   } else if (d.type !== 'scrub') {
-    if (d.c.track === 'v') pack();
+    if (d.c.track === 'v') pack(d.type === 'move' ? undefined : d.order);
     if (!d.moved) setT(snapT(xToT(e.clientX), { head: false, px: 6 }));
     else if (snapshot() !== d.before) {
       setT(st.t);
@@ -445,9 +449,26 @@ function render() {
       box.append(el);
     }
   }
+  for (const x of buildV(track('v'), q)) {
+    // つなぎの印
+    const spans = [];
+    if (x.head) spans.push(x.head.t1 - x.head.t0 < trLen(track('v')[track('v').indexOf(x.c) - 1], x.c, q) - 1e-6
+      ? [2 * x.head.t0 - x.head.t1, x.head.t1, x.c.tr.type]      // 黒・白フェードは切れ目の前後にまたがる
+      : [x.head.t0, x.head.t1, x.c.tr.type]);
+    if (x.tail && x.c.trEnd && track('v').at(-1) === x.c) spans.push([x.tail.t0, x.tail.t1, x.c.trEnd.type]);
+    for (const [t0, t1, ty] of spans) {
+      const el = document.createElement('div');
+      el.className = `trMark ${ty}`;
+      el.style.left = `${t0 * st.pps}px`;
+      el.style.width = `${Math.max(4, (t1 - t0) * st.pps)}px`;
+      el.title = `${TR[ty]}（${(t1 - t0).toFixed(1)}秒）`;
+      $('trackV').append(el);
+    }
+  }
   renderMarkers();
   renderBin();
   renderHist();
+  renderInspector();
   drawRuler();
   drawClips();
 
@@ -465,6 +486,67 @@ function render() {
   $('hint').textContent = st.selMk ? 'マーカーを選択中：ドラッグで移動、「削除」で消せます。'
     : c ? `選択中：${A(c.asset).name}（${fmt(c.dur)}）　端をドラッグで長さ、真ん中をドラッグで${c.track === 'v' ? '並べ替え' : '移動'}。`
       : 'クリップをクリックで選択。端をドラッグすると長さが変わります。目盛りをクリックで再生位置を動かせます。';
+}
+
+// ---------- つなぎ ----------
+const TR_DEFAULT = 1;
+function fillTrSelect(sel, first) {
+  sel.textContent = '';
+  const add = (v, label) => { const o = document.createElement('option'); o.value = v; o.textContent = label; sel.append(o); };
+  add('', 'なし');
+  for (const [k, label] of Object.entries(TR)) {
+    if (first && k === 'dissolve') continue; // 端では、黒フェードと同じになるので出さない
+    add(k, label);
+  }
+}
+function renderInspector() {
+  const c = clip(st.sel);
+  const isV = c?.track === 'v';
+  $('trNone').hidden = isV;
+  $('trBody').hidden = !isV;
+  if (!isV) return;
+  const list = track('v');
+  const i = list.indexOf(c);
+  const rows = [
+    ['In', c.tr, i === 0 ? '始まり' : '前とのつなぎ', i === 0, trLen(list[i - 1], c, q), true],
+    ['Out', c.trEnd, '終わり', true, endLen(c, q), i === list.length - 1],
+  ];
+  for (const [key, tr, label, edge, eff, show] of rows) {
+    $(`trRow${key}`).hidden = !show;
+    if (!show) continue;
+    $(`trLabel${key}`).textContent = label;
+    const sel = $(`trType${key}`), dur = $(`trDur${key}`);
+    if (sel.dataset.edge !== String(edge)) { fillTrSelect(sel, edge); sel.dataset.edge = String(edge); }
+    sel.value = tr ? (edge && tr.type === 'dissolve' ? 'black' : tr.type) : '';
+    sel.disabled = dur.disabled = st.busy;
+    dur.hidden = $(`trSec${key}`).hidden = !tr;
+    if (tr) {
+      if (document.activeElement !== dur) dur.value = tr.dur;
+      $(`trSec${key}`).textContent = eff < tr.dur - 1e-6 ? `${tr.dur.toFixed(1)}秒（クリップが短いので ${eff.toFixed(1)}秒）` : `${tr.dur.toFixed(1)}秒`;
+    }
+  }
+}
+for (const [key, prop] of [['In', 'tr'], ['Out', 'trEnd']]) {
+  $(`trType${key}`).onchange = (e) => {
+    const c = clip(st.sel);
+    if (!c || st.busy) return;
+    pause();
+    const ty = e.target.value;
+    if (ty) c[prop] = { type: ty, dur: c[prop]?.dur ?? TR_DEFAULT };
+    else delete c[prop];
+    pack();
+    setT(st.t);
+    commit(ty ? `つなぎ：${TR[ty]}` : 'つなぎを外す');
+  };
+  $(`trDur${key}`).oninput = (e) => {
+    const c = clip(st.sel);
+    if (!c?.[prop] || st.busy) return;
+    c[prop].dur = +e.target.value;
+    pack();
+    setT(st.t);
+    render();
+  };
+  $(`trDur${key}`).onchange = () => { if (clip(st.sel)?.[prop]) commit('つなぎの長さ'); };
 }
 
 function renderMarkers() {
@@ -619,26 +701,29 @@ function togglePlay() {
 }
 
 /** 再生位置に合わせて、裏で持っている video / audio を動かす。 */
-function sync() {
+function sync(info) {
   const active = new Set();
-  for (const k of ['v', 'a']) {
-    const c = clipAt(k, st.t);
-    const el = c && elFor(c);
-    if (el) {
-      active.add(el);
-      const want = c.in + (st.t - c.start);
-      if (st.playing) {
-        if (el.paused) {
-          if (Math.abs(el.currentTime - want) > 0.05) el.currentTime = want;
-          el.play().catch(() => {});
-        } else if (!el.seeking && Math.abs(el.currentTime - want) > (k === 'v' ? 0.3 : 0.15)) el.currentTime = want;
-      } else {
-        if (!el.paused) el.pause();
-        if (!el.seeking && Math.abs(el.currentTime - want) > 0.004) el.currentTime = want;
-      }
-    }
+  for (const c of st.clips) {
+    if (!covers(c, st.t)) continue;
+    const el = elFor(c);
+    if (!el) continue;
+    active.add(el);
+    const x = c.track === 'v' ? info.find((i) => i.c === c) : null;
+    el.volume = x ? clamp(gainAt(x, st.t), 0, 1) : 1;
+    const want = c.in + (st.t - c.start);
     if (st.playing) {
-      // 次のクリップは、始まる少し前から頭出ししておく
+      if (el.paused) {
+        if (Math.abs(el.currentTime - want) > 0.05) el.currentTime = want;
+        el.play().catch(() => {});
+      } else if (!el.seeking && Math.abs(el.currentTime - want) > (c.track === 'v' ? 0.3 : 0.15)) el.currentTime = want;
+    } else {
+      if (!el.paused) el.pause();
+      if (!el.seeking && Math.abs(el.currentTime - want) > 0.004) el.currentTime = want;
+    }
+  }
+  if (st.playing) {
+    // 次のクリップは、始まる少し前から頭出ししておく
+    for (const k of ['v', 'a']) {
       const next = track(k).find((o) => o.start > st.t && o.start - st.t < 1.5);
       const ne = next && elFor(next);
       if (ne && !active.has(ne) && ne.paused && !ne.seeking && Math.abs(ne.currentTime - next.in) > 0.03) ne.currentTime = next.in;
@@ -647,24 +732,21 @@ function sync() {
   for (const a of st.assets) for (const el of a.els ?? []) if (!active.has(el) && !el.paused) el.pause();
 }
 
-function drawPreview() {
+function drawPreview(info) {
   const g = pv.getContext('2d');
-  const c = clipAt('v', st.t);
-  let src = null, sw = 0, sh = 0;
-  if (c) {
-    const a = A(c.asset);
-    if (a.kind === 'image') { src = a.bitmap; sw = a.w; sh = a.h; }
-    else {
-      const el = elFor(c);
-      if (el.readyState < 2 || el.seeking) return; // 用意できるまでは前の絵のまま
-      src = el; sw = a.w; sh = a.h;
-    }
+  const W = pv.width, H = pv.height;
+  const act = info.filter((x) => covers(x.c, st.t));
+  for (const x of act) {
+    const a = A(x.c.asset);
+    if (a.kind === 'image') continue;
+    const el = elFor(x.c);
+    if (el.readyState < 2 || el.seeking) return; // 用意できるまでは前の絵のまま
   }
-  g.fillStyle = '#000';
-  g.fillRect(0, 0, pv.width, pv.height);
-  if (!src) return;
-  const s = Math.min(pv.width / sw, pv.height / sh);
-  g.drawImage(src, (pv.width - sw * s) / 2, (pv.height - sh * s) / 2, sw * s, sh * s);
+  compose(g, W, H, st.t, act, (x, ctx) => {
+    const a = A(x.c.asset);
+    const s = Math.min(W / a.w, H / a.h);
+    ctx.drawImage(a.kind === 'image' ? a.bitmap : elFor(x.c), (W - a.w * s) / 2, (H - a.h * s) / 2, a.w * s, a.h * s);
+  });
 }
 
 let lastNow = performance.now(), stall = 0;
@@ -692,8 +774,9 @@ function tick(now) {
     const x = st.t * st.pps;
     if (x > tl.scrollLeft + tl.clientWidth - 30 || x < tl.scrollLeft) tl.scrollLeft = Math.max(0, x - 60);
   }
-  sync();
-  drawPreview();
+  const info = buildV(track('v'), q);
+  sync(info);
+  drawPreview(info);
   $('playhead').style.left = `${st.t * st.pps}px`;
   $('time').textContent = `${fmt(st.t)} / ${fmt(T)}`;
   $('btnPlay').textContent = st.playing ? '停止' : '再生';
@@ -800,6 +883,7 @@ addEventListener('keydown', (e) => {
     else if (key === 'y') { e.preventDefault(); goHist(st.hi + 1); }
     return;
   }
+  if (e.target.matches('select')) return;
   if (e.target.matches('input[type=range]') && e.key.startsWith('Arrow')) return;
   const map = {
     ' ': togglePlay, ArrowLeft: () => stepFrame(-1), ArrowRight: () => stepFrame(1),
