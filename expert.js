@@ -522,6 +522,7 @@ function render() {
   $('btnSnap').classList.toggle('on', st.snap);
   $('btnSnap').textContent = st.snap ? 'スナップ：入' : 'スナップ：切';
   $('btnExport').disabled = st.busy || !st.clips.length;
+  $('exportMute').disabled = st.busy;
   $('btnAdd').disabled = st.busy;
   $('fileInfo').textContent = st.assets.length || st.clips.length ? `${st.proj.w}×${st.proj.h}　${st.proj.fps}コマ/秒` : '';
   if (!st.busy) $('outInfo').textContent = st.clips.length ? `書き出し後の長さ ${fmt(T)}` : 'タイムラインが空です';
@@ -1237,7 +1238,7 @@ async function doExport() {
   let lastPaint = 0;
   try {
     const res = await exportProject({
-      proj: st.proj, clips: st.clips, assets: st.assets, master: st.master, target, signal: st.abort.signal,
+      proj: st.proj, clips: st.clips, assets: st.assets, master: st.master, mute: $('exportMute').checked, target, signal: st.abort.signal,
       onProgress: (p) => {
         const now = performance.now();
         if (now - lastPaint < 100 && p < 1) return;

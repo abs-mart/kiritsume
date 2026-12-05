@@ -12,7 +12,7 @@ const st = {
   R: [], total: 0, marks: [],   // 実際に書き出す範囲（off＝編集後の始まり, len＝長さ）と、区切りの位置
   out: 0, cur: 0,               // 再生位置（編集後の時間）と、いま居るクリップ
   pick: null,                   // 選択中のクリップ（st.clips の中の1つ）
-  gain: 1, mute: false, mode: 'lossless',
+  gain: 1, mute: false, mode: 'mp4',
   busy: false, abort: null,
 };
 

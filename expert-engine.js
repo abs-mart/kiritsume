@@ -103,9 +103,10 @@ async function decodeRange(sink, a, t0, t1) {
 
 /**
  * タイムラインを mp4 に書き出す。
+ * mute が true なら音を入れない。
  * proj: { w, h, fps }　clips: [{ track:'v'|'a', asset, start, in, dur }]　assets: openAsset の結果に id を付けたもの
  */
-export async function exportProject({ proj, clips, assets, master = MASTER_DEF, target, onProgress, signal }) {
+export async function exportProject({ proj, clips, assets, master = MASTER_DEF, mute = false, target, onProgress, signal }) {
   const { w, h, fps } = proj;
   const A = new Map(assets.map((a) => [a.id, a]));
   const vClips = clips.filter((c) => c.track === 'v').sort((a, b) => a.start - b.start);
@@ -176,7 +177,7 @@ export async function exportProject({ proj, clips, assets, master = MASTER_DEF, 
 
   const gens = [videoGen];
   const aClips = clips.map((c) => ({ c, a: A.get(c.asset), x: info.find((x) => x.c === c) })).filter((x) => x.a?.at);
-  if (aClips.length) {
+  if (aClips.length && !mute) {
     if (!(await canEncodeAudio('aac', { numberOfChannels: CH, sampleRate: RATE, bitrate: 192e3 }))) {
       throw new UserError('このブラウザでは音の書き出しができません');
     }
