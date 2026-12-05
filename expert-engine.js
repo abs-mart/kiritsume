@@ -4,7 +4,7 @@ import {
   VideoSampleSink, AudioSampleSink, CanvasSource, AudioSampleSource, AudioSample,
   canEncodeVideo, canEncodeAudio,
 } from './vendor/mediabunny.min.mjs';
-import { buildV, compose, gainAt, gainPoints } from './expert-render.js';
+import { buildV, compose, gainAt, clipGain, masterChain, MASTER_DEF } from './expert-render.js';
 
 export class UserError extends Error {}
 
@@ -105,7 +105,7 @@ async function decodeRange(sink, a, t0, t1) {
  * タイムラインを mp4 に書き出す。
  * proj: { w, h, fps }　clips: [{ track:'v'|'a', asset, start, in, dur }]　assets: openAsset の結果に id を付けたもの
  */
-export async function exportProject({ proj, clips, assets, target, onProgress, signal }) {
+export async function exportProject({ proj, clips, assets, master = MASTER_DEF, target, onProgress, signal }) {
   const { w, h, fps } = proj;
   const A = new Map(assets.map((a) => [a.id, a]));
   const vClips = clips.filter((c) => c.track === 'v').sort((a, b) => a.start - b.start);
@@ -190,6 +190,8 @@ export async function exportProject({ proj, clips, assets, target, onProgress, s
         const base = Math.max(0, c0 - PRE);
         const len = Math.max(1, Math.round((c1 - base) * RATE));
         const oc = new OfflineAudioContext(CH, len, RATE);
+        const mc = masterChain(oc, master);
+        mc.output.connect(oc.destination);
         for (const { c, a, x } of aClips) {
           const s0 = Math.max(base, c.start), s1 = Math.min(c1, c.start + c.dur);
           if (s1 - s0 <= 0) continue;
@@ -199,15 +201,17 @@ export async function exportProject({ proj, clips, assets, target, onProgress, s
           const buf = await decodeRange(sink, a, c.in + (s0 - c.start) * sp, Math.min(a.duration, c.in + (s1 - c.start) * sp));
           if (!buf) continue;
           const node = new AudioBufferSourceNode(oc, { buffer: buf, playbackRate: sp });
-          if (x && (x.head || x.tail)) {
-            // つなぎの間の音の上げ下げ
+          // 音量・フェード・つなぎの上げ下げを、細かい折れ線にして掛ける
+          const env = (t) => clipGain(c, t) * (x ? gainAt(x, t) : 1);
+          const n = Math.max(2, Math.ceil((s1 - s0) * 200) + 1);
+          const curve = new Float32Array(n);
+          let flat = true;
+          for (let i = 0; i < n; i++) { curve[i] = env(s0 + ((s1 - s0) * i) / (n - 1)); if (curve[i] !== 1) flat = false; }
+          if (!flat && s1 - s0 > 1e-3) {
             const gn = oc.createGain();
-            gn.gain.setValueAtTime(gainAt(x, s0), 0);
-            for (const bp of [s0, ...gainPoints(x).filter((v) => v > s0 && v < s1).sort((p, r) => p - r), s1]) {
-              gn.gain.linearRampToValueAtTime(gainAt(x, bp), Math.max(0, bp - base));
-            }
-            node.connect(gn).connect(oc.destination);
-          } else node.connect(oc.destination);
+            gn.gain.setValueCurveAtTime(curve, s0 - base, s1 - s0);
+            node.connect(gn).connect(mc.input);
+          } else node.connect(mc.input);
           node.start(s0 - base);
         }
         const out = await oc.startRendering();

@@ -1,7 +1,9 @@
 // エキスパートモードの画面。タイムラインは「映像」1本（すき間なく詰まる）と「音」1本（好きな位置に置ける）。
 import { BufferTarget, StreamTarget } from './vendor/mediabunny.min.mjs';
 import { openAsset, exportProject, UserError } from './expert-engine.js';
-import { TR, LOOKS, MOTION_KEYS, MOTION_DEF, motionAt, hasColor, trLen, endLen, packV, buildV, compose, gainAt } from './expert-render.js';
+import {
+  TR, LOOKS, MOTION_KEYS, MOTION_DEF, MASTER_DEF, motionAt, hasColor, trLen, endLen, packV, buildV, compose, gainAt, clipGain, masterChain,
+} from './expert-render.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -21,6 +23,7 @@ const st = {
   assets: [],           // 素材 { id, kind, name, file, url, w, h, fps, t0, duration, els, thumbs, peaks, ... }
   clips: [],            // { id, track:'v'|'a', asset, start, in, dur }　start＝タイムライン上の位置、in＝素材の何秒目から
   markers: [],          // { id, t }
+  master: structuredClone(MASTER_DEF), // 全体の音（EQ・リミッター）
   sel: null, selMk: null, tab: 'tr',
   t: 0, playing: false,
   pps: 40, snap: true,  // pps＝1秒あたりの横幅（px）
@@ -62,7 +65,7 @@ function place(c, want) {
 function setT(t) { st.t = clamp(t, 0, total()); }
 
 // ---------- 履歴 ----------
-const snapshot = () => JSON.stringify({ clips: st.clips, markers: st.markers });
+const snapshot = () => JSON.stringify({ clips: st.clips, markers: st.markers, master: st.master });
 function commit(label) {
   st.hist.length = st.hi + 1;
   st.hist.push({ label, data: snapshot() });
@@ -76,6 +79,8 @@ function goHist(i) {
   const d = JSON.parse(st.hist[i].data);
   st.clips = d.clips;
   st.markers = d.markers;
+  st.master = d.master ?? structuredClone(MASTER_DEF);
+  applyMaster();
   st.hi = i;
   if (!clip(st.sel)) st.sel = null;
   if (!st.markers.some((m) => m.id === st.selMk)) st.selMk = null;
@@ -95,6 +100,7 @@ function loadEl(a) {
   };
   // 同じ素材のクリップが隣り合っても切れ目なく再生できるよう、2つ用意して交互に使う
   a.els = [make(), make()];
+  for (const el of a.els) hook(el);
   return new Promise((ok, ng) => {
     a.els[0].onloadedmetadata = ok;
     a.els[0].onerror = () => ng(new UserError(`${a.name}：このブラウザでは再生できない形式です`));
@@ -233,6 +239,8 @@ function cutHere() {
     }
     delete right.tr;      // 切った所はそのままつながる
     delete c.trEnd;
+    delete right.fadeIn;
+    delete c.fadeOut;
     c.dur = d;
     st.clips.push(right);
   }
@@ -456,6 +464,13 @@ function render() {
       nm.textContent = A(c.asset).name;
       if (spd(c) !== 1) nm.textContent += `　${spd(c)}倍速`;
       if (c.dur * st.pps > 40) el.append(nm);
+      for (const [key, cls] of [['fadeIn', 'fin'], ['fadeOut', 'fout']]) {
+        if (!c[key]) continue;
+        const f = document.createElement('i');
+        f.className = `fade ${cls}`;
+        f.style.width = `${Math.min(c[key], c.dur) * st.pps}px`;
+        el.append(f);
+      }
       for (const kf of c.kf ?? []) {
         if (kf.t < -1e-6 || kf.t > c.dur + 1e-6) continue;
         const dot = document.createElement('i');
@@ -520,10 +535,13 @@ function renderInspector() {
   const c = clip(st.sel);
   const isV = c?.track === 'v';
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === st.tab);
-  $('inspNone').hidden = isV;
+  const audioTab = st.tab === 'audio';
+  $('inspNone').hidden = isV || audioTab;
   $('trBody').hidden = !isV || st.tab !== 'tr';
   $('colorBody').hidden = !isV || st.tab !== 'color';
   $('motionBody').hidden = !isV || st.tab !== 'motion';
+  $('audioBody').hidden = !audioTab;
+  renderAudio(c);
   if (!isV) return;
   renderColor(c);
   renderMotion(c);
@@ -577,7 +595,7 @@ for (const b of $('tabs').children) b.onclick = () => { st.tab = b.dataset.tab; 
  * つまみ（スライダー）の並びを作る。fields: [キー, 名前, 最小, 最大]。
  * get(c)＝値の入れ物を返す、set(c, key, v)＝値を入れる。つまみをダブルクリックすると 0 に戻る。
  */
-function buildSliders(box, fields, get, set, group) {
+function buildSliders(box, fields, get, set, group, target = () => clip(st.sel)) {
   const rows = {};
   for (const [key, label, min, max, step = 1, def = 0] of fields) {
     const row = document.createElement('label');
@@ -589,14 +607,14 @@ function buildSliders(box, fields, get, set, group) {
     const val = document.createElement('span');
     val.className = 'val';
     const apply = (v) => {
-      const c = clip(st.sel);
+      const c = target();
       if (!c || st.busy) return false;
       set(c, key, v);
       val.textContent = String(v);
       return true;
     };
     input.oninput = () => apply(+input.value);
-    input.onchange = () => { if (clip(st.sel)) commit(`${group}：${label}`); };
+    input.onchange = () => { if (target()) commit(`${group}：${label}`); };
     input.ondblclick = () => { input.value = def; if (apply(def)) commit(`${group}：${label}を戻す`); };
     row.append(name, input, val);
     box.append(row);
@@ -648,6 +666,106 @@ function renderColor(c) {
   $('look').value = c.color?.look ?? '';
   $('look').disabled = st.busy;
   $('btnColorReset').disabled = st.busy || !c.color;
+}
+
+// ---------- 音 ----------
+const AUDIO_DEF = { vol: 100, fadeIn: 0, fadeOut: 0 };
+const hasSound = (c) => { const a = c && A(c.asset); return !!a && a.kind !== 'image' && (a.kind === 'audio' || !!a.at); };
+const syncAudioSliders = buildSliders($('audioRows'), [
+  ['vol', '音量（%）', 0, 200, 1, 100], ['fadeIn', 'フェードイン（秒）', 0, 5, 0.1, 0], ['fadeOut', 'フェードアウト（秒）', 0, 5, 0.1, 0],
+], (c) => c, (c, key, v) => { if (v === AUDIO_DEF[key]) delete c[key]; else c[key] = v; }, '音');
+const syncEqSliders = buildSliders($('eqRows'), [
+  ['low', '低音（dB）', -12, 12], ['mid', '中音（dB）', -12, 12], ['high', '高音（dB）', -12, 12],
+], (m) => m.eq, (m, key, v) => { m.eq = { ...m.eq, [key]: v }; applyMaster(); }, '全体の音', () => st.master);
+$('limiter').onchange = (e) => {
+  if (st.busy) return;
+  st.master = { ...st.master, limiter: e.target.checked };
+  applyMaster();
+  commit(e.target.checked ? 'リミッター：入' : 'リミッター：切');
+};
+$('btnAudioReset').onclick = () => {
+  if (st.busy) return;
+  const c = clip(st.sel);
+  if (c) for (const k of Object.keys(AUDIO_DEF)) delete c[k];
+  st.master = structuredClone(MASTER_DEF);
+  applyMaster();
+  commit('音を元に戻す');
+};
+function renderAudio(c) {
+  const ok = hasSound(c);
+  $('audioNone').hidden = ok;
+  $('audioRows').hidden = !ok;
+  if (ok) syncAudioSliders(c);
+  syncEqSliders(st.master);
+  $('limiter').checked = st.master.limiter;
+  $('limiter').disabled = st.busy;
+}
+
+// プレビューの音は、素材ごとの音量つまみ → 全体の仕上げ（EQ・リミッター）→ メーター → スピーカー の順に流す
+let actx = null, chain = null, meterIn = null, analysers = null;
+function hook(el) {
+  if (!actx || el._gain) return;
+  el._gain = actx.createGain();
+  actx.createMediaElementSource(el).connect(el._gain);
+  el._gain.connect(chain.input);
+  el.volume = 1;
+}
+function applyMaster() {
+  if (!actx) return;
+  if (chain && chain.limiter === !!st.master.limiter) { chain.set(st.master); return; }
+  const old = chain;
+  chain = masterChain(actx, st.master);
+  chain.output.connect(meterIn);
+  for (const a of st.assets) for (const el of a.els ?? []) if (el._gain) { el._gain.disconnect(); el._gain.connect(chain.input); }
+  old?.output.disconnect();
+}
+function ensureAudio() {
+  if (!actx) {
+    try {
+      actx = new AudioContext();
+      meterIn = actx.createGain();
+      meterIn.connect(actx.destination);
+      const split = actx.createChannelSplitter(2);
+      meterIn.connect(split);
+      analysers = [0, 1].map((i) => { const an = actx.createAnalyser(); an.fftSize = 1024; split.connect(an, i); return an; });
+      applyMaster();
+      for (const a of st.assets) for (const el of a.els ?? []) hook(el);
+    } catch { actx = null; }
+  }
+  actx?.resume();
+}
+const meterBuf = new Float32Array(1024);
+const meterLv = [0, 0], meterPeak = [0, 0];
+function drawMeter(dt) {
+  const cv = $('meter');
+  const g = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  const pos = (lin) => clamp((20 * Math.log10(Math.max(lin, 1e-5)) + 48) / 51, 0, 1); // -48dB〜+3dB
+  g.clearRect(0, 0, W, H);
+  let over = false;
+  for (let i = 0; i < 2; i++) {
+    let peak = 0;
+    if (analysers && st.playing) {
+      analysers[i].getFloatTimeDomainData(meterBuf);
+      for (let j = 0; j < meterBuf.length; j++) { const v = Math.abs(meterBuf[j]); if (v > peak) peak = v; }
+    }
+    meterLv[i] = Math.max(peak, meterLv[i] * Math.exp(-dt * 6));
+    meterPeak[i] = Math.max(peak, meterPeak[i] * Math.exp(-dt * 0.8));
+    if (meterPeak[i] >= 1) over = true;
+    const y = i * (H / 2) + 1, h = H / 2 - 2;
+    g.fillStyle = '#2a2e38';
+    g.fillRect(0, y, W, h);
+    const x = pos(meterLv[i]) * W;
+    const grad = g.createLinearGradient(0, 0, W, 0);
+    grad.addColorStop(0, '#3fbf6f'); grad.addColorStop(pos(0.25), '#3fbf6f'); grad.addColorStop(pos(0.7), '#e6c43a'); grad.addColorStop(pos(1), '#ff5a5a');
+    g.fillStyle = grad;
+    g.fillRect(0, y, x, h);
+    g.fillStyle = meterPeak[i] >= 1 ? '#ff5a5a' : '#fff';
+    g.fillRect(Math.max(0, pos(meterPeak[i]) * W - 2), y, 2, h);
+  }
+  g.fillStyle = '#fff8';
+  g.fillRect(pos(1) * W, 0, 1, H); // 0dB（ここを超えると音が割れる）
+  window.__meter = { lv: [...meterLv], peak: [...meterPeak], over };
 }
 
 // ---------- 動き ----------
@@ -908,6 +1026,7 @@ function togglePlay() {
   if (st.busy || !st.clips.length) return;
   if (st.playing) { pause(); return; }
   if (st.t >= total() - 0.05) st.t = 0;
+  ensureAudio();
   st.playing = true;
 }
 
@@ -920,7 +1039,8 @@ function sync(info) {
     if (!el) continue;
     active.add(el);
     const x = c.track === 'v' ? info.find((i) => i.c === c) : null;
-    el.volume = x ? clamp(gainAt(x, st.t), 0, 1) : 1;
+    const gain = (x ? gainAt(x, st.t) : 1) * clipGain(c, st.t);
+    if (el._gain) el._gain.gain.value = gain; else el.volume = clamp(gain, 0, 1);
     const want = c.in + (st.t - c.start) * spd(c);
     if (el.playbackRate !== spd(c)) { el.preservesPitch = false; el.playbackRate = spd(c); }
     if (st.playing) {
@@ -993,6 +1113,7 @@ function tick(now) {
   const info = buildV(track('v'), q);
   sync(info);
   drawPreview(info);
+  drawMeter(dt);
   if (st.tab === 'motion' && motionShownAt !== st.t) {
     const sc = clip(st.sel);
     if (sc?.track === 'v' && sc.kf?.length) renderMotion(sc);
@@ -1036,7 +1157,7 @@ async function doExport() {
   let lastPaint = 0;
   try {
     const res = await exportProject({
-      proj: st.proj, clips: st.clips, assets: st.assets, target, signal: st.abort.signal,
+      proj: st.proj, clips: st.clips, assets: st.assets, master: st.master, target, signal: st.abort.signal,
       onProgress: (p) => {
         const now = performance.now();
         if (now - lastPaint < 100 && p < 1) return;

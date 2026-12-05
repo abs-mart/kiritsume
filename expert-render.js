@@ -269,5 +269,37 @@ export function gainAt(x, t) {
   if (x.tail && t > x.tail.t0) g *= 1 - clamp01((t - x.tail.t0) / (x.tail.t1 - x.tail.t0));
   return g;
 }
-/** 音の大きさが折れ曲がる時刻。 */
-export const gainPoints = (x) => [x.head?.t0, x.head?.t1, x.tail?.t0, x.tail?.t1].filter((v) => v !== undefined);
+
+// ---------- 音 ----------
+/** クリップ自身の音量とフェード（時刻 t はタイムライン上の時間）。 */
+export function clipGain(c, t) {
+  let g = (c.vol ?? 100) / 100;
+  const rel = t - c.start;
+  if (c.fadeIn && rel < c.fadeIn) g *= clamp01(rel / c.fadeIn);
+  if (c.fadeOut && rel > c.dur - c.fadeOut) g *= clamp01((c.dur - rel) / c.fadeOut);
+  return g;
+}
+export const MASTER_DEF = { eq: { low: 0, mid: 0, high: 0 }, limiter: false };
+const LIM = { threshold: -2, knee: 0, ratio: 20, attack: 0.002, release: 0.08 };
+/**
+ * 全体にかける音の仕上げ（EQ → リミッター）。プレビューと書き出しで同じものを使う。
+ * 返すもの: { input, output, set(master) }
+ */
+export function masterChain(ctx, master) {
+  const mk = (type, freq) => { const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; return f; };
+  const low = mk('lowshelf', 200), mid = mk('peaking', 1000), high = mk('highshelf', 5000);
+  mid.Q.value = 0.9;
+  const out = ctx.createGain();
+  low.connect(mid).connect(high);
+  let comp = null;
+  if (master.limiter) {
+    comp = ctx.createDynamicsCompressor();
+    for (const [k, v] of Object.entries(LIM)) comp[k].value = v;
+    // 抑えた分を自動で持ち上げる仕組みが入っているので、その分を戻して、小さい音の大きさを変えない
+    out.gain.value = 10 ** ((0.6 * (LIM.threshold - LIM.threshold / LIM.ratio)) / 20);
+    high.connect(comp).connect(out);
+  } else high.connect(out);
+  const set = (m) => { low.gain.value = m.eq.low; mid.gain.value = m.eq.mid; high.gain.value = m.eq.high; };
+  set(master);
+  return { input: low, output: out, set, limiter: !!master.limiter };
+}

@@ -35,6 +35,7 @@
         <div class="row transport">
           <button id="btnPlay" class="primary" title="スペース">再生</button>
           <span id="time">00:00.00 / 00:00.00</span>
+          <canvas id="meter" width="180" height="18" title="音量メーター（上が左・下が右。白い線を超えると音が割れます）"></canvas>
           <span class="spacer"></span>
           <button id="btnPrevPt" title="↑　前の切れ目・マーカーへ">⏮ 前</button>
           <button id="btnPrevFrame" title="←">◀ 1コマ</button>
@@ -84,6 +85,7 @@
           <button data-tab="tr">つなぎ</button>
           <button data-tab="color">色</button>
           <button data-tab="motion">動き</button>
+          <button data-tab="audio">音</button>
         </div>
         <p id="inspNone" class="note">映像のクリップを選ぶと、ここで調整できます。</p>
         <div id="trBody" hidden>
@@ -123,6 +125,17 @@
             <span id="speedRow"><span class="lbl">速度</span> <select id="speed"></select></span>
             <span class="spacer"></span>
             <button id="btnMotionReset" class="ghost">動きを元に戻す</button>
+          </div>
+        </div>
+        <div id="audioBody" hidden>
+          <p id="audioNone" class="note">音のあるクリップを選ぶと、そのクリップの音量とフェードを変えられます。</p>
+          <div id="audioRows" class="sliders"></div>
+          <h3>全体の音</h3>
+          <div id="eqRows" class="sliders"></div>
+          <div class="row">
+            <label><input id="limiter" type="checkbox"> リミッター（大きすぎる音を抑えて、音割れを防ぐ）</label>
+            <span class="spacer"></span>
+            <button id="btnAudioReset" class="ghost">音を元に戻す</button>
           </div>
         </div>
       </div>
