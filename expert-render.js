@@ -79,6 +79,25 @@ function scratchFor(W, H, name = 'mix') {
   return sc;
 }
 
+// ---------- 動き ----------
+export const MOTION_KEYS = ['x', 'y', 'scale', 'rot', 'op'];
+export const MOTION_DEF = { x: 0, y: 0, scale: 100, rot: 0, op: 100, cropL: 0, cropR: 0, cropT: 0, cropB: 0 };
+/** クリップの頭から rel 秒の所での、位置・拡大・回転・不透明度（キーフレームがあればその間をなめらかにつなぐ）と切り抜き。 */
+export function motionAt(c, rel) {
+  const m = { ...MOTION_DEF, ...(c.xf ?? {}) };
+  const kf = c.kf;
+  if (kf?.length) {
+    let a = kf[0], b = kf[kf.length - 1];
+    if (rel <= a.t) b = a;
+    else if (rel >= b.t) a = b;
+    else for (let i = 0; i < kf.length - 1; i++) if (kf[i].t <= rel && rel <= kf[i + 1].t) { a = kf[i]; b = kf[i + 1]; break; }
+    const p = b.t > a.t ? (rel - a.t) / (b.t - a.t) : 0;
+    for (const k of MOTION_KEYS) m[k] = a[k] + (b[k] - a[k]) * p;
+  }
+  return m;
+}
+const isStill = (m) => Object.keys(MOTION_DEF).every((k) => m[k] === MOTION_DEF[k]);
+
 // ---------- 色 ----------
 /** ルック（色の雰囲気のひな形）。sat＝彩度、con＝コントラスト、fade＝黒の浮き、tint＝色かぶり。 */
 export const LOOKS = {
@@ -171,13 +190,34 @@ function grade(src, W, H, col) {
  */
 export function compose(g, W, H, t, act, drawRaw) {
   // クリップ1つ分の絵。色の調整があれば、いったん別の場所に描いてから調整をかけて写す
+  // x.rect＝その絵が画面のどこに収まるか [x, y, 幅, 高さ]（切り抜きに使う）
   const draw = (x, ctx) => {
-    if (!hasColor(x.c.color)) { drawRaw(x, ctx); return; }
-    const sc = scratchFor(W, H, 'grade');
-    const sg = sc.getContext('2d');
-    sg.clearRect(0, 0, W, H);
-    drawRaw(x, sg);
-    ctx.drawImage(grade(sc, W, H, x.c.color), 0, 0);
+    let src = null;
+    if (hasColor(x.c.color)) {
+      const sc = scratchFor(W, H, 'grade');
+      const sg = sc.getContext('2d');
+      sg.clearRect(0, 0, W, H);
+      drawRaw(x, sg);
+      src = grade(sc, W, H, x.c.color);
+    }
+    const put = () => { if (src) ctx.drawImage(src, 0, 0); else drawRaw(x, ctx); };
+    const m = x.c.xf || x.c.kf?.length ? motionAt(x.c, t - x.c.start) : null;
+    if (!m || isStill(m)) { put(); return; }
+    ctx.save();
+    ctx.translate(W / 2 + (m.x / 100) * W, H / 2 + (m.y / 100) * H);
+    ctx.rotate((m.rot * Math.PI) / 180);
+    ctx.scale(m.scale / 100, m.scale / 100);
+    ctx.translate(-W / 2, -H / 2);
+    if ((m.cropL || m.cropR || m.cropT || m.cropB) && x.rect) {
+      const [dx, dy, dw, dh] = x.rect;
+      ctx.beginPath();
+      ctx.rect(dx + (dw * m.cropL) / 100, dy + (dh * m.cropT) / 100,
+        dw * Math.max(0, 1 - (m.cropL + m.cropR) / 100), dh * Math.max(0, 1 - (m.cropT + m.cropB) / 100));
+      ctx.clip();
+    }
+    ctx.globalAlpha *= clamp01(m.op / 100);
+    put();
+    ctx.restore();
   };
   const cover = (type, a) => {
     g.globalAlpha = clamp01(a);

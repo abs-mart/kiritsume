@@ -1,7 +1,7 @@
 // エキスパートモードの画面。タイムラインは「映像」1本（すき間なく詰まる）と「音」1本（好きな位置に置ける）。
 import { BufferTarget, StreamTarget } from './vendor/mediabunny.min.mjs';
 import { openAsset, exportProject, UserError } from './expert-engine.js';
-import { TR, LOOKS, COLOR_KEYS, hasColor, trLen, endLen, packV, buildV, compose, gainAt } from './expert-render.js';
+import { TR, LOOKS, MOTION_KEYS, MOTION_DEF, motionAt, hasColor, trLen, endLen, packV, buildV, compose, gainAt } from './expert-render.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -38,6 +38,7 @@ const fps = () => st.proj.fps;
 const q = (t) => Math.round(t * fps()) / fps();
 const total = () => Math.max(0, ...st.clips.map((c) => c.start + c.dur));
 const track = (k) => st.clips.filter((c) => c.track === k).sort((a, b) => a.start - b.start);
+const spd = (c) => c.speed ?? 1;
 const covers = (c, t) => c.start <= t + 1e-6 && t < c.start + c.dur - 1e-6;
 /** t に掛かっているクリップ。つなぎで2つ重なっている間は、後から始まった方。 */
 const clipAt = (k, t) => track(k).filter((c) => covers(c, t)).pop();
@@ -222,7 +223,14 @@ function cutHere() {
   if (!targets.length) { say('ここでは切れません（再生位置をクリップの途中に置いてください）', true); return; }
   for (const c of targets) {
     const d = q(t - c.start);
-    const right = { ...JSON.parse(JSON.stringify(c)), id: 'c' + uid++, start: c.start + d, in: A(c.asset).kind === 'image' ? c.in : c.in + d, dur: c.dur - d };
+    const right = { ...JSON.parse(JSON.stringify(c)), id: 'c' + uid++, start: c.start + d, in: A(c.asset).kind === 'image' ? c.in : c.in + d * spd(c), dur: c.dur - d };
+    if (c.kf?.length) {
+      // キーフレームは、切った所の値を両側に置いて分ける
+      const v = motionAt(c, d);
+      const at = (t) => ({ t, ...Object.fromEntries(MOTION_KEYS.map((k) => [k, v[k]])) });
+      right.kf = [at(0), ...c.kf.filter((k) => k.t > d + 1e-6).map((k) => ({ ...k, t: k.t - d }))];
+      c.kf = [...c.kf.filter((k) => k.t < d - 1e-6), at(d)];
+    }
     delete right.tr;      // 切った所はそのままつながる
     delete c.trEnd;
     c.dur = d;
@@ -340,7 +348,7 @@ inner.addEventListener('pointermove', (e) => {
   const isV = c.track === 'v';
   const sOpt = { ex: c.id, skipV: isV };
   if (drag.type === 'R') {
-    let max = a.kind === 'image' ? Infinity : a.duration - o.in;
+    let max = a.kind === 'image' ? Infinity : (a.duration - o.in) / spd(o);
     if (!isV) {
       const next = track('a').find((k) => k !== c && k.start >= o.start + o.dur - 1e-6);
       if (next) max = Math.min(max, next.start - o.start);
@@ -348,7 +356,7 @@ inner.addEventListener('pointermove', (e) => {
     c.dur = clamp(q(snapT(o.start + o.dur + d, sOpt) - o.start), Math.min(MIN, max), max);
     if (isV) pack(drag.order);
   } else if (drag.type === 'L') {
-    let min = a.kind === 'image' ? -Infinity : -(o.in - a.t0);
+    let min = a.kind === 'image' ? -Infinity : -(o.in - a.t0) / spd(o);
     if (!isV) {
       const prev = track('a').filter((k) => k !== c && k.start + k.dur <= o.start + 1e-6).pop();
       min = Math.max(min, (prev ? prev.start + prev.dur : 0) - o.start);
@@ -356,7 +364,8 @@ inner.addEventListener('pointermove', (e) => {
     const delta = clamp(q(snapT(o.start + d, sOpt) - o.start), min, o.dur - MIN);
     // 映像トラックでは、ドラッグ中だけ端が動いて見え、離したときに詰まる
     c.start = o.start + delta;
-    if (a.kind !== 'image') c.in = o.in + delta;
+    if (a.kind !== 'image') c.in = o.in + delta * spd(o);
+    if (o.kf) c.kf = o.kf.map((k) => ({ ...k, t: k.t - delta })); // キーフレームは絵に付いたまま
     c.dur = o.dur - delta;
   } else if (isV) {
     const others = track('v').filter((k) => k !== c);
@@ -445,7 +454,15 @@ function render() {
       const nm = document.createElement('span');
       nm.className = 'nm';
       nm.textContent = A(c.asset).name;
+      if (spd(c) !== 1) nm.textContent += `　${spd(c)}倍速`;
       if (c.dur * st.pps > 40) el.append(nm);
+      for (const kf of c.kf ?? []) {
+        if (kf.t < -1e-6 || kf.t > c.dur + 1e-6) continue;
+        const dot = document.createElement('i');
+        dot.className = 'kf';
+        dot.style.left = `${kf.t * st.pps}px`;
+        el.append(dot);
+      }
       box.append(el);
     }
   }
@@ -506,8 +523,10 @@ function renderInspector() {
   $('inspNone').hidden = isV;
   $('trBody').hidden = !isV || st.tab !== 'tr';
   $('colorBody').hidden = !isV || st.tab !== 'color';
+  $('motionBody').hidden = !isV || st.tab !== 'motion';
   if (!isV) return;
   renderColor(c);
+  renderMotion(c);
   const list = track('v');
   const i = list.indexOf(c);
   const rows = [
@@ -631,6 +650,116 @@ function renderColor(c) {
   $('btnColorReset').disabled = st.busy || !c.color;
 }
 
+// ---------- 動き ----------
+const relT = (c) => clamp(q(st.t - c.start), 0, c.dur);
+const kfAt = (c, rel) => c.kf?.find((k) => Math.abs(k.t - rel) < 0.5 / fps());
+const kfVals = (c, rel) => { const m = motionAt(c, rel); return Object.fromEntries(MOTION_KEYS.map((k) => [k, +m[k].toFixed(2)])); };
+/** 動きの値を入れる。キーフレームのあるクリップでは、再生位置にキーフレームを打って（あれば直して）入れる。 */
+function setMotion(c, key, v) {
+  if (c.kf?.length && MOTION_KEYS.includes(key)) {
+    const rel = relT(c);
+    let k = kfAt(c, rel);
+    if (!k) {
+      k = { t: rel, ...kfVals(c, rel) };
+      c.kf = [...c.kf, k].sort((a, b) => a.t - b.t);
+    }
+    k[key] = v;
+    return;
+  }
+  const xf = { ...(c.xf ?? {}) };
+  if (v === MOTION_DEF[key]) delete xf[key]; else xf[key] = v;
+  if (Object.keys(xf).length) c.xf = xf; else delete c.xf;
+}
+const syncMotionSliders = buildSliders($('motionRows'), [
+  ['x', '位置（横）', -100, 100, 1, 0], ['y', '位置（縦）', -100, 100, 1, 0],
+  ['scale', '拡大（%）', 10, 400, 1, 100], ['rot', '回転（度）', -180, 180, 1, 0],
+  ['op', '不透明度', 0, 100, 1, 100],
+], (c) => { const m = motionAt(c, relT(c)); return Object.fromEntries(MOTION_KEYS.map((k) => [k, Math.round(m[k])])); }, setMotion, '動き');
+const syncCropSliders = buildSliders($('cropRows'), [
+  ['cropL', '切り抜き 左', 0, 90], ['cropR', '切り抜き 右', 0, 90], ['cropT', '切り抜き 上', 0, 90], ['cropB', '切り抜き 下', 0, 90],
+], (c) => c.xf, setMotion, '動き');
+const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
+{
+  const sel = $('speed');
+  for (const v of SPEEDS) {
+    const o = document.createElement('option');
+    o.value = v; o.textContent = v === 1 ? 'ふつう（1倍）' : `${v}倍`;
+    sel.append(o);
+  }
+  sel.onchange = () => {
+    const c = clip(st.sel);
+    if (!c || st.busy) return;
+    pause();
+    const a = A(c.asset), sp = +sel.value, old = spd(c);
+    // 使っている元の範囲はそのままに、タイムライン上の長さを変える
+    c.dur = Math.max(MIN, Math.min(q((c.dur * old) / sp), (a.duration - c.in) / sp));
+    if (c.kf) c.kf = c.kf.map((k) => ({ ...k, t: (k.t * old) / sp }));
+    if (sp === 1) delete c.speed; else c.speed = sp;
+    pack();
+    setT(st.t);
+    commit(`速度：${sp}倍`);
+  };
+  $('btnKf').onclick = () => {
+    const c = clip(st.sel);
+    if (!c || st.busy) return;
+    if (!covers(c, st.t) && Math.abs(st.t - c.start - c.dur) > 1e-6) { say('再生位置を、選んだクリップの上に置いてください', true); return; }
+    const rel = relT(c);
+    const k = kfAt(c, rel);
+    if (k) {
+      // 最後の1つを消すときは、その値をクリップ全体の値として残す
+      if (c.kf.length === 1) { const xf = { ...(c.xf ?? {}) }; for (const key of MOTION_KEYS) { if (k[key] === MOTION_DEF[key]) delete xf[key]; else xf[key] = k[key]; } if (Object.keys(xf).length) c.xf = xf; else delete c.xf; }
+      c.kf = c.kf.filter((o) => o !== k);
+      if (!c.kf.length) delete c.kf;
+      say('');
+      commit('キーフレームを消す');
+    } else {
+      c.kf = [...(c.kf ?? []), { t: rel, ...kfVals(c, rel) }].sort((a, b) => a.t - b.t);
+      say('');
+      commit(`キーフレーム（${fmt(rel)}）`);
+    }
+  };
+  const jump = (dir) => {
+    const c = clip(st.sel);
+    if (!c?.kf?.length) return;
+    pause();
+    const rel = st.t - c.start;
+    const k = dir < 0 ? [...c.kf].reverse().find((o) => o.t < rel - 0.5 / fps()) : c.kf.find((o) => o.t > rel + 0.5 / fps());
+    if (k) { setT(c.start + clamp(k.t, 0, c.dur - 1 / fps())); revealHead(); render(); }
+  };
+  $('btnKfPrev').onclick = () => jump(-1);
+  $('btnKfNext').onclick = () => jump(1);
+  $('btnKfClear').onclick = () => {
+    const c = clip(st.sel);
+    if (!c?.kf || st.busy) return;
+    delete c.kf;
+    commit('キーフレームを全部消す');
+  };
+  $('btnMotionReset').onclick = () => {
+    const c = clip(st.sel);
+    if (!c || (!c.xf && !c.kf) || st.busy) return;
+    delete c.xf; delete c.kf;
+    commit('動きを元に戻す');
+  };
+}
+let motionShownAt = null;
+function renderMotion(c) {
+  syncMotionSliders(c);
+  syncCropSliders(c);
+  motionShownAt = st.t;
+  const n = c.kf?.length ?? 0;
+  const here = n && kfAt(c, relT(c));
+  $('btnKf').textContent = here ? '◆ ここのキーフレームを消す' : '◆ ここにキーフレームを打つ';
+  $('btnKf').classList.toggle('on', !!here);
+  $('btnKf').disabled = st.busy;
+  $('btnKfPrev').disabled = $('btnKfNext').disabled = $('btnKfClear').disabled = st.busy || !n;
+  $('kfInfo').textContent = n ? `キーフレーム ${n}個。つまみを動かすと、再生位置に打たれます。` : 'キーフレームを打つと、時間とともに動かせます。';
+  $('btnMotionReset').disabled = st.busy || (!c.xf && !c.kf);
+  const isVideo = A(c.asset).kind === 'video';
+  $('speedRow').hidden = !isVideo;
+  $('speed').value = String(spd(c));
+  $('speed').disabled = st.busy;
+}
+
 function renderMarkers() {
   const box = $('markers');
   box.textContent = '';
@@ -750,8 +879,8 @@ function drawClips() {
       if (!a.peaks) continue;
       g.fillStyle = '#6fd39a';
       for (let x = 0; x < x1 - x0; x++) {
-        const i0 = Math.floor((c.in + (x0 + x) / st.pps) * PEAK_RATE);
-        const i1 = Math.max(i0 + 1, Math.floor((c.in + (x0 + x + 1) / st.pps) * PEAK_RATE));
+        const i0 = Math.floor((c.in + ((x0 + x) / st.pps) * spd(c)) * PEAK_RATE);
+        const i1 = Math.max(i0 + 1, Math.floor((c.in + ((x0 + x + 1) / st.pps) * spd(c)) * PEAK_RATE));
         let m = 0;
         for (let i = i0; i < i1 && i < a.peaks.length; i++) if (a.peaks[i] > m) m = a.peaks[i];
         const hh = Math.max(1, m * (H - 6));
@@ -760,7 +889,7 @@ function drawClips() {
     } else if (a.thumbs.length) {
       const tw = H * a.w / a.h;
       for (let k = Math.floor(x0 / tw); k * tw < x1; k++) {
-        const t = c.in + ((k + 0.5) * tw) / st.pps;
+        const t = c.in + (((k + 0.5) * tw) / st.pps) * spd(c);
         let best = a.thumbs[0];
         for (const th of a.thumbs) if (Math.abs(th.t - t) < Math.abs(best.t - t)) best = th;
         g.drawImage(best.cv, k * tw - x0, 0, tw, H);
@@ -792,7 +921,8 @@ function sync(info) {
     active.add(el);
     const x = c.track === 'v' ? info.find((i) => i.c === c) : null;
     el.volume = x ? clamp(gainAt(x, st.t), 0, 1) : 1;
-    const want = c.in + (st.t - c.start);
+    const want = c.in + (st.t - c.start) * spd(c);
+    if (el.playbackRate !== spd(c)) { el.preservesPitch = false; el.playbackRate = spd(c); }
     if (st.playing) {
       if (el.paused) {
         if (Math.abs(el.currentTime - want) > 0.05) el.currentTime = want;
@@ -824,10 +954,14 @@ function drawPreview(info) {
     const el = elFor(x.c);
     if (el.readyState < 2 || el.seeking) return; // 用意できるまでは前の絵のまま
   }
-  compose(g, W, H, st.t, act, (x, ctx) => {
+  for (const x of act) {
     const a = A(x.c.asset);
     const s = Math.min(W / a.w, H / a.h);
-    ctx.drawImage(a.kind === 'image' ? a.bitmap : elFor(x.c), (W - a.w * s) / 2, (H - a.h * s) / 2, a.w * s, a.h * s);
+    x.rect = [(W - a.w * s) / 2, (H - a.h * s) / 2, a.w * s, a.h * s];
+  }
+  compose(g, W, H, st.t, act, (x, ctx) => {
+    const a = A(x.c.asset);
+    ctx.drawImage(a.kind === 'image' ? a.bitmap : elFor(x.c), ...x.rect);
   });
 }
 
@@ -846,7 +980,7 @@ function tick(now) {
     if (el && !el.ended) {
       adv = false;
       if (!el.paused && !el.seeking && el.readyState >= 3) {
-        const tt = vc.start + clamp(el.currentTime - vc.in, 0, vc.dur);
+        const tt = vc.start + clamp((el.currentTime - vc.in) / spd(vc), 0, vc.dur);
         if (tt > st.t && tt - st.t < 0.5) st.t = tt;
         stall = 0;
       } else if ((stall += dt) > 2) adv = true;
@@ -859,6 +993,10 @@ function tick(now) {
   const info = buildV(track('v'), q);
   sync(info);
   drawPreview(info);
+  if (st.tab === 'motion' && motionShownAt !== st.t) {
+    const sc = clip(st.sel);
+    if (sc?.track === 'v' && sc.kf?.length) renderMotion(sc);
+  }
   $('playhead').style.left = `${st.t * st.pps}px`;
   $('time').textContent = `${fmt(st.t)} / ${fmt(T)}`;
   $('btnPlay').textContent = st.playing ? '停止' : '再生';

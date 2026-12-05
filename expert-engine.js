@@ -130,7 +130,7 @@ export async function exportProject({ proj, clips, assets, target, onProgress, s
   };
   const q = (t) => Math.round(t * fps) / fps;
   const info = buildV(vClips, q).map((x) => ({
-    ...x, a: A.get(x.c.asset),
+    ...x, a: A.get(x.c.asset), rect: fit(A.get(x.c.asset).w, A.get(x.c.asset).h),
     n0: Math.round(x.c.start * fps), n1: Math.min(frames, Math.round((x.c.start + x.c.dur) * fps)),
   }));
   const draw = (x, g) => {
@@ -151,7 +151,7 @@ export async function exportProject({ proj, clips, assets, target, onProgress, s
             let it = its.get(x.c.id);
             if (!it) {
               const times = [];
-              for (let k = n; k < x.n1; k++) times.push(Math.min(x.a.duration - 1e-3, x.c.in + (k / fps - x.c.start) + 1e-4));
+              for (let k = n; k < x.n1; k++) times.push(Math.min(x.a.duration - 1e-3, x.c.in + (k / fps - x.c.start) * (x.c.speed ?? 1) + 1e-4));
               it = new VideoSampleSink(x.a.vt).samplesAtTimestamps(times)[Symbol.asyncIterator]();
               its.set(x.c.id, it);
             }
@@ -195,9 +195,10 @@ export async function exportProject({ proj, clips, assets, target, onProgress, s
           if (s1 - s0 <= 0) continue;
           let sink = aSinks.get(a.id);
           if (!sink) aSinks.set(a.id, sink = new AudioSampleSink(a.at));
-          const buf = await decodeRange(sink, a, c.in + s0 - c.start, c.in + s1 - c.start);
+          const sp = c.speed ?? 1;
+          const buf = await decodeRange(sink, a, c.in + (s0 - c.start) * sp, Math.min(a.duration, c.in + (s1 - c.start) * sp));
           if (!buf) continue;
-          const node = new AudioBufferSourceNode(oc, { buffer: buf });
+          const node = new AudioBufferSourceNode(oc, { buffer: buf, playbackRate: sp });
           if (x && (x.head || x.tail)) {
             // つなぎの間の音の上げ下げ
             const gn = oc.createGain();

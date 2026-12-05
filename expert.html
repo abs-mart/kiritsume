@@ -83,6 +83,7 @@
         <div class="tabs" id="tabs">
           <button data-tab="tr">つなぎ</button>
           <button data-tab="color">色</button>
+          <button data-tab="motion">動き</button>
         </div>
         <p id="inspNone" class="note">映像のクリップを選ぶと、ここで調整できます。</p>
         <div id="trBody" hidden>
@@ -107,6 +108,22 @@
             <button id="btnColorReset" class="ghost">色を元に戻す</button>
           </div>
           <div id="colorRows" class="sliders"></div>
+        </div>
+        <div id="motionBody" hidden>
+          <div id="motionRows" class="sliders"></div>
+          <div class="row">
+            <button id="btnKf" class="toggle">◆ ここにキーフレームを打つ</button>
+            <button id="btnKfPrev" title="前のキーフレームへ">◀ ◆</button>
+            <button id="btnKfNext" title="次のキーフレームへ">◆ ▶</button>
+            <button id="btnKfClear" class="ghost">全部消す</button>
+            <span id="kfInfo" class="note"></span>
+          </div>
+          <div id="cropRows" class="sliders"></div>
+          <div class="row">
+            <span id="speedRow"><span class="lbl">速度</span> <select id="speed"></select></span>
+            <span class="spacer"></span>
+            <button id="btnMotionReset" class="ghost">動きを元に戻す</button>
+          </div>
         </div>
       </div>
 

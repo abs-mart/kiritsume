@@ -85,6 +85,8 @@ button.toggle.on { border-color: var(--sel); color: var(--sel); }
 .sliders .sRow input { flex: 1; min-width: 60px; width: auto !important; }
 .sliders .sRow .val { width: 40px; text-align: right; color: var(--sub); font-variant-numeric: tabular-nums; }
 #inspector .lbl { width: 96px; font-size: 13px; }
+#speedRow { display: flex; align-items: center; gap: 10px; }
+.clip i.kf { position: absolute; bottom: 3px; width: 8px; height: 8px; margin-left: -4px; background: #ffd24a; border: 1px solid #000; transform: rotate(45deg); pointer-events: none; z-index: 2; }
 #inspector select {
   font: inherit; color: var(--text); background: #2a2e38; border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px;
 }
