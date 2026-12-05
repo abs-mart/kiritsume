@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>無劣化カット（エキスパート）</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="expert.css">
+</head>
+<body class="expert">
+<header>
+  <h1>無劣化カット</h1>
+  <nav class="modeSwitch"><a href="index.html">シンプル</a><a href="expert.html" class="on">エキスパート</a></nav>
+  <span id="fileInfo"></span>
+</header>
+
+<main>
+  <section id="drop">
+    <p class="big">動画・画像・音をここにドロップ</p>
+    <p>または <button id="btnPick">ファイルを選ぶ</button></p>
+    <p class="note">いくつでも一度に入れられます。ファイルはこのパソコンの中だけで処理します。</p>
+  </section>
+  <input id="file" type="file" multiple hidden
+    accept="video/mp4,video/quicktime,video/webm,image/*,audio/*,.mp4,.mov,.m4v,.webm,.mp3,.wav,.m4a,.aac,.ogg,.flac">
+
+  <section id="editor" hidden>
+    <div id="top">
+      <aside id="binPane" class="panel">
+        <div class="paneHead"><h2>素材</h2><button id="btnAdd">＋ 追加</button></div>
+        <div id="bin"></div>
+      </aside>
+
+      <div id="center">
+        <div id="stage"><canvas id="pv" width="1280" height="720"></canvas></div>
+        <div class="row transport">
+          <button id="btnPlay" class="primary" title="スペース">再生</button>
+          <span id="time">00:00.00 / 00:00.00</span>
+          <span class="spacer"></span>
+          <button id="btnPrevPt" title="↑　前の切れ目・マーカーへ">⏮ 前</button>
+          <button id="btnPrevFrame" title="←">◀ 1コマ</button>
+          <button id="btnNextFrame" title="→">1コマ ▶</button>
+          <button id="btnNextPt" title="↓　次の切れ目・マーカーへ">次 ⏭</button>
+        </div>
+      </div>
+
+      <aside id="histPane" class="panel">
+        <div class="paneHead"><h2>履歴</h2></div>
+        <ol id="hist"></ol>
+      </aside>
+    </div>
+
+    <div class="row tools">
+      <button id="btnCut" class="primary" title="C">✂ ここでカット</button>
+      <button id="btnDel" class="danger" title="Delete">削除</button>
+      <button id="btnMark" title="M">⚑ マーカー</button>
+      <button id="btnSnap" class="toggle" title="N　端・マーカー・再生位置に吸い付く">スナップ</button>
+      <button id="btnUndo" title="⌘Z">↩ 取り消し</button>
+      <button id="btnRedo" title="⇧⌘Z">↪ やり直し</button>
+      <span class="spacer"></span>
+      <button id="btnFit" class="ghost">全体を表示</button>
+      <button id="btnZoomOut" title="−">−</button>
+      <input id="zoom" type="range" min="0" max="100" step="1" value="50" title="タイムラインの拡大">
+      <button id="btnZoomIn" title="＋">＋</button>
+    </div>
+
+    <div id="tlWrap">
+      <div id="tlHead"><div class="hR"></div><div class="hV">映像</div><div class="hA">音</div></div>
+      <div id="tl">
+        <div id="tlInner">
+          <canvas id="ruler"></canvas>
+          <div id="trackV" class="track"></div>
+          <div id="trackA" class="track"></div>
+          <div id="markers"></div>
+          <div id="snapLine" hidden></div>
+          <div id="playhead"></div>
+        </div>
+      </div>
+    </div>
+    <p id="hint" class="note"></p>
+
+    <div class="panel" id="exportPane">
+      <h2>書き出し（mp4）</h2>
+      <div class="row">
+        <button id="btnExport" class="primary">書き出す</button>
+        <button id="btnCancel" hidden>中止</button>
+        <span id="outInfo"></span>
+      </div>
+      <progress id="progress" value="0" max="1" hidden></progress>
+    </div>
+  </section>
+  <p id="msg" role="status"></p>
+</main>
+
+<script type="module" src="expert.js"></script>
+</body>
+</html>
