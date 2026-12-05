@@ -75,6 +75,15 @@ button.toggle.on { border-color: var(--sel); color: var(--sel); }
 
 #bottom { margin-top: 14px; grid-template-columns: 3fr 2fr; }
 @media (max-width: 760px) { #bottom { grid-template-columns: 1fr; } }
+.tabs { display: flex; gap: 4px; margin-bottom: 4px; }
+.tabs button { padding: 3px 14px; font-size: 13px; background: none; color: var(--sub); }
+.tabs button.on { background: #2a2e38; color: var(--text); border-color: var(--accent); }
+.sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 24px; }
+@media (max-width: 1000px) { .sliders { grid-template-columns: 1fr; } }
+.sliders .sRow { display: flex; align-items: center; gap: 8px; font-size: 13px; height: 30px; }
+.sliders .sRow span:first-child { width: 96px; flex: none; }
+.sliders .sRow input { flex: 1; min-width: 60px; width: auto !important; }
+.sliders .sRow .val { width: 40px; text-align: right; color: var(--sub); font-variant-numeric: tabular-nums; }
 #inspector .lbl { width: 96px; font-size: 13px; }
 #inspector select {
   font: inherit; color: var(--text); background: #2a2e38; border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px;

@@ -1,7 +1,7 @@
 // エキスパートモードの画面。タイムラインは「映像」1本（すき間なく詰まる）と「音」1本（好きな位置に置ける）。
 import { BufferTarget, StreamTarget } from './vendor/mediabunny.min.mjs';
 import { openAsset, exportProject, UserError } from './expert-engine.js';
-import { TR, isOverlap, trLen, endLen, packV, buildV, compose, gainAt } from './expert-render.js';
+import { TR, LOOKS, COLOR_KEYS, hasColor, trLen, endLen, packV, buildV, compose, gainAt } from './expert-render.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -21,7 +21,7 @@ const st = {
   assets: [],           // 素材 { id, kind, name, file, url, w, h, fps, t0, duration, els, thumbs, peaks, ... }
   clips: [],            // { id, track:'v'|'a', asset, start, in, dur }　start＝タイムライン上の位置、in＝素材の何秒目から
   markers: [],          // { id, t }
-  sel: null, selMk: null,
+  sel: null, selMk: null, tab: 'tr',
   t: 0, playing: false,
   pps: 40, snap: true,  // pps＝1秒あたりの横幅（px）
   hist: [], hi: -1,
@@ -222,7 +222,7 @@ function cutHere() {
   if (!targets.length) { say('ここでは切れません（再生位置をクリップの途中に置いてください）', true); return; }
   for (const c of targets) {
     const d = q(t - c.start);
-    const right = { ...c, id: 'c' + uid++, start: c.start + d, in: A(c.asset).kind === 'image' ? c.in : c.in + d, dur: c.dur - d };
+    const right = { ...JSON.parse(JSON.stringify(c)), id: 'c' + uid++, start: c.start + d, in: A(c.asset).kind === 'image' ? c.in : c.in + d, dur: c.dur - d };
     delete right.tr;      // 切った所はそのままつながる
     delete c.trEnd;
     c.dur = d;
@@ -502,9 +502,12 @@ function fillTrSelect(sel, first) {
 function renderInspector() {
   const c = clip(st.sel);
   const isV = c?.track === 'v';
-  $('trNone').hidden = isV;
-  $('trBody').hidden = !isV;
+  for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === st.tab);
+  $('inspNone').hidden = isV;
+  $('trBody').hidden = !isV || st.tab !== 'tr';
+  $('colorBody').hidden = !isV || st.tab !== 'color';
   if (!isV) return;
+  renderColor(c);
   const list = track('v');
   const i = list.indexOf(c);
   const rows = [
@@ -547,6 +550,85 @@ for (const [key, prop] of [['In', 'tr'], ['Out', 'trEnd']]) {
     render();
   };
   $(`trDur${key}`).onchange = () => { if (clip(st.sel)?.[prop]) commit('つなぎの長さ'); };
+}
+
+for (const b of $('tabs').children) b.onclick = () => { st.tab = b.dataset.tab; render(); };
+
+/**
+ * つまみ（スライダー）の並びを作る。fields: [キー, 名前, 最小, 最大]。
+ * get(c)＝値の入れ物を返す、set(c, key, v)＝値を入れる。つまみをダブルクリックすると 0 に戻る。
+ */
+function buildSliders(box, fields, get, set, group) {
+  const rows = {};
+  for (const [key, label, min, max, step = 1, def = 0] of fields) {
+    const row = document.createElement('label');
+    row.className = 'sRow';
+    const name = document.createElement('span');
+    name.textContent = label;
+    const input = document.createElement('input');
+    Object.assign(input, { type: 'range', min, max, step, value: def });
+    const val = document.createElement('span');
+    val.className = 'val';
+    const apply = (v) => {
+      const c = clip(st.sel);
+      if (!c || st.busy) return false;
+      set(c, key, v);
+      val.textContent = String(v);
+      return true;
+    };
+    input.oninput = () => apply(+input.value);
+    input.onchange = () => { if (clip(st.sel)) commit(`${group}：${label}`); };
+    input.ondblclick = () => { input.value = def; if (apply(def)) commit(`${group}：${label}を戻す`); };
+    row.append(name, input, val);
+    box.append(row);
+    rows[key] = { input, val, def };
+  }
+  return (c) => {
+    const o = get(c) ?? {};
+    for (const [key, r] of Object.entries(rows)) {
+      const v = o[key] ?? r.def;
+      if (document.activeElement !== r.input) r.input.value = v;
+      r.input.disabled = st.busy;
+      r.val.textContent = String(v);
+    }
+  };
+}
+
+// ---------- 色 ----------
+const setColor = (c, key, v) => {
+  const col = { ...(c.color ?? {}) };
+  if (v) col[key] = v; else delete col[key];
+  if (hasColor(col)) c.color = col; else delete c.color;
+};
+const syncColorSliders = buildSliders($('colorRows'), [
+  ['temp', '色温度', -100, 100], ['exp', '露出', -100, 100], ['con', 'コントラスト', -100, 100],
+  ['hi', 'ハイライト', -100, 100], ['sh', 'シャドウ', -100, 100], ['sat', '彩度', -100, 100], ['vig', 'ビネット', 0, 100],
+], (c) => c.color, setColor, '色');
+{
+  const sel = $('look');
+  for (const [v, label] of [['', 'なし'], ...Object.entries(LOOKS).map(([k, l]) => [k, l.label])]) {
+    const o = document.createElement('option');
+    o.value = v; o.textContent = label;
+    sel.append(o);
+  }
+  sel.onchange = () => {
+    const c = clip(st.sel);
+    if (!c || st.busy) return;
+    setColor(c, 'look', sel.value);
+    commit(sel.value ? `ルック：${LOOKS[sel.value].label}` : 'ルックを外す');
+  };
+  $('btnColorReset').onclick = () => {
+    const c = clip(st.sel);
+    if (!c?.color || st.busy) return;
+    delete c.color;
+    commit('色を元に戻す');
+  };
+}
+function renderColor(c) {
+  syncColorSliders(c);
+  $('look').value = c.color?.look ?? '';
+  $('look').disabled = st.busy;
+  $('btnColorReset').disabled = st.busy || !c.color;
 }
 
 function renderMarkers() {

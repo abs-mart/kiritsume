@@ -80,8 +80,11 @@
 
     <div class="panels" id="bottom">
       <div class="panel" id="inspector">
-        <h2>つなぎ</h2>
-        <p id="trNone" class="note">映像のクリップを選ぶと、前のクリップとのつなぎ方を選べます。</p>
+        <div class="tabs" id="tabs">
+          <button data-tab="tr">つなぎ</button>
+          <button data-tab="color">色</button>
+        </div>
+        <p id="inspNone" class="note">映像のクリップを選ぶと、ここで調整できます。</p>
         <div id="trBody" hidden>
           <div class="row" id="trRowIn">
             <span class="lbl" id="trLabelIn">前とのつなぎ</span>
@@ -95,6 +98,15 @@
             <input id="trDurOut" type="range" min="0.2" max="3" step="0.1" value="1">
             <span id="trSecOut" class="note"></span>
           </div>
+        </div>
+        <div id="colorBody" hidden>
+          <div class="row">
+            <span class="lbl">ルック</span>
+            <select id="look"></select>
+            <span class="spacer"></span>
+            <button id="btnColorReset" class="ghost">色を元に戻す</button>
+          </div>
+          <div id="colorRows" class="sliders"></div>
         </div>
       </div>
 

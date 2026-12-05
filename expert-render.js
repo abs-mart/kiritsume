@@ -72,17 +72,113 @@ function wipeRect(type, p, W, H) {
   return [0, H * (1 - p), W, H * p];
 }
 
-let scratch = null;
-function scratchFor(W, H) {
-  if (!scratch || scratch.width !== W || scratch.height !== H) scratch = new OffscreenCanvas(W, H);
-  return scratch;
+const scratches = {};
+function scratchFor(W, H, name = 'mix') {
+  let sc = scratches[name];
+  if (!sc || sc.width !== W || sc.height !== H) sc = scratches[name] = new OffscreenCanvas(W, H);
+  return sc;
+}
+
+// ---------- 色 ----------
+/** ルック（色の雰囲気のひな形）。sat＝彩度、con＝コントラスト、fade＝黒の浮き、tint＝色かぶり。 */
+export const LOOKS = {
+  mono: { label: 'モノクロ', sat: -1 },
+  sepia: { label: 'セピア', sat: -1, tint: [1.08, 0.95, 0.76] },
+  film: { label: 'フィルム', sat: -0.18, con: -0.06, fade: 0.07, tint: [1.03, 1.0, 0.95] },
+  vivid: { label: 'ビビッド', sat: 0.35, con: 0.12 },
+  warm: { label: 'あたたかい', tint: [1.1, 1.0, 0.9] },
+  cool: { label: 'つめたい', tint: [0.92, 1.0, 1.1] },
+  drama: { label: 'ドラマ', sat: -0.25, con: 0.3 },
+};
+export const COLOR_KEYS = ['temp', 'exp', 'con', 'hi', 'sh', 'sat', 'vig'];
+export const hasColor = (col) => !!col && (!!col.look || COLOR_KEYS.some((k) => col[k]));
+
+const VERT = 'attribute vec2 p; varying vec2 v; void main(){ v = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }';
+const FRAG = `precision mediump float;
+varying vec2 v; uniform sampler2D u;
+uniform float temp, expo, con, hi, sh, sat, vig, fade; uniform vec3 tint;
+void main(){
+  vec4 c = texture2D(u, v);
+  if (c.a < 0.001) { gl_FragColor = vec4(0.0); return; }
+  vec3 x = c.rgb / c.a;
+  x *= pow(2.0, expo * 1.5);
+  x *= vec3(1.0 + temp * 0.25, 1.0 + temp * 0.02, 1.0 - temp * 0.25);
+  float l = clamp(dot(x, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+  x += sh * 0.3 * (1.0 - l) * (1.0 - l) + hi * 0.3 * l * l;
+  x = (x - 0.5) * (1.0 + con * 0.8) + 0.5;
+  x = x * (1.0 - fade) + fade;
+  float l2 = dot(x, vec3(0.2126, 0.7152, 0.0722));
+  x = mix(vec3(l2), x, 1.0 + sat);
+  x *= tint;
+  x *= 1.0 - vig * smoothstep(0.45, 1.0, length(v - 0.5) * 1.414);
+  gl_FragColor = vec4(clamp(x, 0.0, 1.0) * c.a, c.a);
+}`;
+let glCv = null, gl = null, U = null;
+function initGL(W, H) {
+  if (glCv === false) return false;
+  if (!glCv) {
+    const cv = new OffscreenCanvas(W, H);
+    const g = cv.getContext('webgl', { premultipliedAlpha: true });
+    if (!g) { glCv = false; return false; }
+    const sh = (type, src) => { const s = g.createShader(type); g.shaderSource(s, src); g.compileShader(s); return s; };
+    const prog = g.createProgram();
+    g.attachShader(prog, sh(g.VERTEX_SHADER, VERT));
+    g.attachShader(prog, sh(g.FRAGMENT_SHADER, FRAG));
+    g.linkProgram(prog);
+    if (!g.getProgramParameter(prog, g.LINK_STATUS)) { glCv = false; return false; }
+    g.useProgram(prog);
+    g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer());
+    g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), g.STATIC_DRAW);
+    const loc = g.getAttribLocation(prog, 'p');
+    g.enableVertexAttribArray(loc);
+    g.vertexAttribPointer(loc, 2, g.FLOAT, false, 0, 0);
+    g.bindTexture(g.TEXTURE_2D, g.createTexture());
+    for (const [k, val] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, val);
+    g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, true);
+    g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    U = {};
+    for (const k of ['temp', 'expo', 'con', 'hi', 'sh', 'sat', 'vig', 'fade', 'tint']) U[k] = g.getUniformLocation(prog, k);
+    glCv = cv; gl = g;
+  }
+  if (glCv.width !== W || glCv.height !== H) { glCv.width = W; glCv.height = H; }
+  gl.viewport(0, 0, W, H);
+  return true;
+}
+/** src（W×H の canvas）に色の調整をかけた絵を返す。WebGL が使えなければ src のまま。 */
+function grade(src, W, H, col) {
+  if (!initGL(W, H)) return src;
+  const look = LOOKS[col.look] ?? {};
+  const n = (k) => (col[k] ?? 0) / 100;
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+  gl.uniform1f(U.temp, n('temp'));
+  gl.uniform1f(U.expo, n('exp'));
+  gl.uniform1f(U.con, n('con') + (look.con ?? 0));
+  gl.uniform1f(U.hi, n('hi'));
+  gl.uniform1f(U.sh, n('sh'));
+  gl.uniform1f(U.sat, Math.max(-1, n('sat') + (look.sat ?? 0)));
+  gl.uniform1f(U.vig, n('vig'));
+  gl.uniform1f(U.fade, look.fade ?? 0);
+  gl.uniform3fv(U.tint, look.tint ?? [1, 1, 1]);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  return glCv;
 }
 
 /**
  * 時刻 t の絵を g に描く。
  * act: buildV の結果のうち、t に掛かっているもの（始まりの早い順）。draw(x, ctx): そのクリップの今のコマを ctx に描く。
  */
-export function compose(g, W, H, t, act, draw) {
+export function compose(g, W, H, t, act, drawRaw) {
+  // クリップ1つ分の絵。色の調整があれば、いったん別の場所に描いてから調整をかけて写す
+  const draw = (x, ctx) => {
+    if (!hasColor(x.c.color)) { drawRaw(x, ctx); return; }
+    const sc = scratchFor(W, H, 'grade');
+    const sg = sc.getContext('2d');
+    sg.clearRect(0, 0, W, H);
+    drawRaw(x, sg);
+    ctx.drawImage(grade(sc, W, H, x.c.color), 0, 0);
+  };
   const cover = (type, a) => {
     g.globalAlpha = clamp01(a);
     g.fillStyle = type === 'white' ? '#fff' : '#000';
