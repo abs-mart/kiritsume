@@ -25,7 +25,7 @@ const state = async (label) => console.log(label, '|', await page.evaluate(() =>
 }), '| msg:', await txt('msg'));
 const X = async (t) => page.evaluate((t) => document.getElementById('tlInner').getBoundingClientRect().left + t * window.__ex.pps, t);
 const Y = { r: 0, v: 0, a: 0 };
-{ const b = await (await page.$('#tlInner')).boundingBox(); Y.r = b.y + 13; Y.v = b.y + 26 + 32; Y.a = b.y + 26 + 64 + 25; }
+{ const b = await (await page.$('#tlInner')).boundingBox(); Y.r = b.y + 13; Y.v = b.y + 62 + 26 + 32; Y.a = b.y + 62 + 26 + 64 + 25; }
 const drag = async (x0, y0, x1, y1) => { await page.mouse.move(x0, y0); await page.mouse.down(); for (let i = 1; i <= 8; i++) { await page.mouse.move(x0 + (x1 - x0) * i / 8, y0 + (y1 - y0) * i / 8); await wait(20); } await page.mouse.up(); await wait(200); };
 await state('読み込み後'); console.log('proj', await txt('fileInfo'));
 await page.screenshot({ path: S + '/e1.png' });

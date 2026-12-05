@@ -188,7 +188,7 @@ function grade(src, W, H, col) {
  * 時刻 t の絵を g に描く。
  * act: buildV の結果のうち、t に掛かっているもの（始まりの早い順）。draw(x, ctx): そのクリップの今のコマを ctx に描く。
  */
-export function compose(g, W, H, t, act, drawRaw) {
+export function compose(g, W, H, t, act, drawRaw, texts = []) {
   // クリップ1つ分の絵。色の調整があれば、いったん別の場所に描いてから調整をかけて写す
   // x.rect＝その絵が画面のどこに収まるか [x, y, 幅, 高さ]（切り抜きに使う）
   const draw = (x, ctx) => {
@@ -260,6 +260,57 @@ export function compose(g, W, H, t, act, drawRaw) {
       else cover(tl.type, pt);
     }
   }
+  drawTexts(g, W, H, texts);
+}
+
+// ---------- 文字 ----------
+export const TEXT_FONT = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", sans-serif';
+/** 文字クリップ（タイトル・字幕）を描く。大きさと位置は画面に対する割合なので、プレビューと書き出しで同じ見た目になる。 */
+export function drawTexts(g, W, H, list) {
+  for (const c of list) {
+    const lines = String(c.text ?? '').split('\n');
+    if (!lines.some((l) => l.trim())) continue;
+    const size = ((c.size ?? 8) / 100) * H;
+    g.font = `700 ${size}px ${TEXT_FONT}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    const lh = size * 1.3;
+    const cx = ((c.x ?? 50) / 100) * W, cy = ((c.y ?? 50) / 100) * H;
+    const y0 = cy - (lh * (lines.length - 1)) / 2;
+    if (c.box) {
+      const w = Math.max(...lines.map((l) => g.measureText(l).width)) + size * 0.8;
+      g.fillStyle = '#000000b0';
+      g.fillRect(cx - w / 2, y0 - lh / 2 - size * 0.1, w, lh * lines.length + size * 0.2);
+    }
+    lines.forEach((l, i) => {
+      const y = y0 + i * lh;
+      if (c.outline) {
+        g.lineJoin = 'round';
+        g.lineWidth = size * 0.16;
+        g.strokeStyle = '#000';
+        g.strokeText(l, cx, y);
+      }
+      g.fillStyle = c.color ?? '#ffffff';
+      g.fillText(l, cx, y);
+    });
+  }
+}
+
+/** 字幕ファイル（SRT）を読む。返すもの: [{ start, end, text }]（始まりの早い順） */
+export function parseSrt(src) {
+  const out = [];
+  const time = (s) => { const m = s.trim().match(/^(\d+):(\d+):(\d+)[,.](\d{1,3})/); return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] + +m[4].padEnd(3, '0') / 1000 : NaN; };
+  for (const block of src.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split(/\n{2,}/)) {
+    const lines = block.split('\n').filter((l) => l.trim() !== '');
+    const i = lines.findIndex((l) => l.includes('-->'));
+    if (i < 0) continue;
+    const [a, b] = lines[i].split('-->');
+    const start = time(a), end = time(b);
+    const text = lines.slice(i + 1).join('\n').replace(/<[^>]+>|\{\\[^}]*\}/g, '').trim();
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || !text) continue;
+    out.push({ start, end, text });
+  }
+  return out.sort((p, r) => p.start - r.start);
 }
 
 /** 時刻 t での、そのクリップの音の大きさ（つなぎの間は上げ下げする）。 */

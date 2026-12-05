@@ -17,7 +17,7 @@ const state = async (label) => console.log(label, '|', await page.evaluate(() =>
   return JSON.stringify({ v: s.clips.filter(c => c.track === 'v').sort((a, b) => a.start - b.start).map(c => [f(c.start), f(c.dur), c.tr ? c.tr.type + c.tr.dur : '-', c.trEnd ? c.trEnd.type + c.trEnd.dur : '-']), hist: s.hist.slice(2).map((h, i) => h.label) }); }), '| 選択欄:', await page.evaluate(() => ['In', 'Out'].map(k => document.getElementById('trRow' + k).hidden ? '' : document.getElementById('trLabel' + k).textContent + '=' + document.getElementById('trType' + k).value + ' ' + document.getElementById('trSec' + k).textContent).join(' / ')));
 const X = async (t) => page.evaluate((t) => document.getElementById('tlInner').getBoundingClientRect().left + t * window.__ex.pps, t);
 const b = await (await page.$('#tlInner')).boundingBox();
-const Y = { r: b.y + 13, v: b.y + 58, a: b.y + 115 };
+const Y = { r: b.y + 13, v: b.y + 120, a: b.y + 177 };
 const shot = (name) => page.screenshot({ path: `${S}/${name}.png` });
 const pvShot = async (t, name) => { await page.mouse.click(await X(t), Y.r); await wait(600); await (await page.$('#pv')).screenshot({ path: `${S}/pv_${name}.png` }); };
 // 画像に クロスディゾルブ

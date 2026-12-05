@@ -3,6 +3,7 @@ import { BufferTarget, StreamTarget } from './vendor/mediabunny.min.mjs';
 import { openAsset, exportProject, UserError } from './expert-engine.js';
 import {
   TR, LOOKS, MOTION_KEYS, MOTION_DEF, MASTER_DEF, motionAt, hasColor, trLen, endLen, packV, buildV, compose, gainAt, clipGain, masterChain,
+  parseSrt,
 } from './expert-render.js';
 
 const $ = (id) => document.getElementById(id);
@@ -42,15 +43,18 @@ const q = (t) => Math.round(t * fps()) / fps();
 const total = () => Math.max(0, ...st.clips.map((c) => c.start + c.dur));
 const track = (k) => st.clips.filter((c) => c.track === k).sort((a, b) => a.start - b.start);
 const spd = (c) => c.speed ?? 1;
+const isText = (c) => c.track === 't' || c.track === 's';
+const nameOf = (c) => A(c.asset)?.name ?? (String(c.text ?? '').split('\n')[0] || '（文字なし）');
+const TRACKS = [['t', 'trackT'], ['s', 'trackS'], ['v', 'trackV'], ['a', 'trackA']];
 const covers = (c, t) => c.start <= t + 1e-6 && t < c.start + c.dur - 1e-6;
 /** t に掛かっているクリップ。つなぎで2つ重なっている間は、後から始まった方。 */
 const clipAt = (k, t) => track(k).filter((c) => covers(c, t)).pop();
 
 /** 映像トラックをすき間なく詰める。list を渡すとその順番で並べる。 */
 function pack(list = track('v')) { packV(list, q); }
-/** 音トラックで、ほかのクリップと重ならない、want にいちばん近い位置。 */
+/** 音・文字のトラックで、ほかのクリップと重ならない、want にいちばん近い位置。 */
 function place(c, want) {
-  const others = track('a').filter((o) => o !== c);
+  const others = track(c.track).filter((o) => o !== c);
   let best = null, g0 = 0;
   for (const o of [...others, null]) {
     const g1 = o ? o.start : Infinity;
@@ -111,6 +115,11 @@ async function addFiles(files) {
   if (st.busy || !files.length) return;
   const added = [], errors = [];
   for (const f of files) {
+    if (/\.srt$/i.test(f.name)) {
+      const n = importSrt(await f.text());
+      if (n) added.push(f.name); else errors.push(`${f.name}：字幕を読み取れませんでした`);
+      continue;
+    }
     say(`読み込み中… ${f.name}`);
     let a = null;
     try {
@@ -139,7 +148,7 @@ async function addFiles(files) {
     else if (a.kind === 'image') makeImageThumb(a);
     else makePeaks(a);
   }
-  if (st.assets.length) { $('drop').hidden = true; $('editor').hidden = false; }
+  if (st.assets.length || st.clips.length) { $('drop').hidden = true; $('editor').hidden = false; }
   sizePreview();
   if (added.length) commit(added.length === 1 ? `追加：${added[0]}` : `素材を${added.length}個追加`);
   say(errors.join('　／　'), errors.length > 0);
@@ -223,13 +232,13 @@ function cutHere() {
   const t = q(st.t);
   const picked = clip(st.sel);
   const under = (c) => t > c.start + 0.5 / fps() && t < c.start + c.dur - 0.5 / fps();
-  let targets = picked && under(picked) ? [picked] : st.clips.filter(under);
+  let targets = picked && under(picked) ? [picked] : st.clips.filter((c) => under(c) && !isText(c)); // 文字は、選んだときだけ切る
   const vs = targets.filter((c) => c.track === 'v').sort((a, b) => a.start - b.start);
   targets = targets.filter((c) => c.track !== 'v' || c === vs[vs.length - 1]); // つなぎで重なっている所は、後ろのクリップだけ切る
   if (!targets.length) { say('ここでは切れません（再生位置をクリップの途中に置いてください）', true); return; }
   for (const c of targets) {
     const d = q(t - c.start);
-    const right = { ...JSON.parse(JSON.stringify(c)), id: 'c' + uid++, start: c.start + d, in: A(c.asset).kind === 'image' ? c.in : c.in + d * spd(c), dur: c.dur - d };
+    const right = { ...JSON.parse(JSON.stringify(c)), id: 'c' + uid++, start: c.start + d, in: !A(c.asset) || A(c.asset).kind === 'image' ? c.in : c.in + d * spd(c), dur: c.dur - d };
     if (c.kf?.length) {
       // キーフレームは、切った所の値を両側に置いて分ける
       const v = motionAt(c, d);
@@ -352,13 +361,13 @@ inner.addEventListener('pointermove', (e) => {
   }
   drag.moved = true;
   const { c, orig: o } = drag;
-  const a = A(c.asset);
+  const a = A(c.asset) ?? { kind: 'image' }; // 文字は画像と同じで、好きな長さにできる
   const isV = c.track === 'v';
   const sOpt = { ex: c.id, skipV: isV };
   if (drag.type === 'R') {
     let max = a.kind === 'image' ? Infinity : (a.duration - o.in) / spd(o);
     if (!isV) {
-      const next = track('a').find((k) => k !== c && k.start >= o.start + o.dur - 1e-6);
+      const next = track(c.track).find((k) => k !== c && k.start >= o.start + o.dur - 1e-6);
       if (next) max = Math.min(max, next.start - o.start);
     }
     c.dur = clamp(q(snapT(o.start + o.dur + d, sOpt) - o.start), Math.min(MIN, max), max);
@@ -366,7 +375,7 @@ inner.addEventListener('pointermove', (e) => {
   } else if (drag.type === 'L') {
     let min = a.kind === 'image' ? -Infinity : -(o.in - a.t0) / spd(o);
     if (!isV) {
-      const prev = track('a').filter((k) => k !== c && k.start + k.dur <= o.start + 1e-6).pop();
+      const prev = track(c.track).filter((k) => k !== c && k.start + k.dur <= o.start + 1e-6).pop();
       min = Math.max(min, (prev ? prev.start + prev.dur : 0) - o.start);
     }
     const delta = clamp(q(snapT(o.start + d, sOpt) - o.start), min, o.dur - MIN);
@@ -447,8 +456,8 @@ function revealHead() {
 function render() {
   const T = total();
   inner.style.width = `${Math.max(tl.clientWidth, T * st.pps + tl.clientWidth * 0.5)}px`;
-  for (const k of ['v', 'a']) {
-    const box = $(k === 'v' ? 'trackV' : 'trackA');
+  for (const [k, boxId] of TRACKS) {
+    const box = $(boxId);
     box.textContent = '';
     for (const c of st.clips) {
       if (c.track !== k) continue;
@@ -457,11 +466,11 @@ function render() {
       el.dataset.id = c.id;
       el.style.left = `${c.start * st.pps}px`;
       el.style.width = `${Math.max(2, c.dur * st.pps)}px`;
-      el.title = `${A(c.asset).name}　${fmt(c.dur)}`;
+      el.title = `${nameOf(c)}　${fmt(c.dur)}`;
       el.append(document.createElement('canvas'));
       const nm = document.createElement('span');
       nm.className = 'nm';
-      nm.textContent = A(c.asset).name;
+      nm.textContent = nameOf(c);
       if (spd(c) !== 1) nm.textContent += `　${spd(c)}倍速`;
       if (c.dur * st.pps > 40) el.append(nm);
       for (const [key, cls] of [['fadeIn', 'fin'], ['fadeOut', 'fout']]) {
@@ -507,16 +516,17 @@ function render() {
   const c = clip(st.sel);
   $('btnDel').disabled = st.busy || (!c && !st.selMk);
   $('btnCut').disabled = $('btnMark').disabled = st.busy || !st.clips.length;
+  $('btnText').disabled = st.busy;
   $('btnUndo').disabled = st.busy || st.hi <= 0;
   $('btnRedo').disabled = st.busy || st.hi >= st.hist.length - 1;
   $('btnSnap').classList.toggle('on', st.snap);
   $('btnSnap').textContent = st.snap ? 'スナップ：入' : 'スナップ：切';
   $('btnExport').disabled = st.busy || !st.clips.length;
   $('btnAdd').disabled = st.busy;
-  $('fileInfo').textContent = st.assets.length ? `${st.proj.w}×${st.proj.h}　${st.proj.fps}コマ/秒` : '';
+  $('fileInfo').textContent = st.assets.length || st.clips.length ? `${st.proj.w}×${st.proj.h}　${st.proj.fps}コマ/秒` : '';
   if (!st.busy) $('outInfo').textContent = st.clips.length ? `書き出し後の長さ ${fmt(T)}` : 'タイムラインが空です';
   $('hint').textContent = st.selMk ? 'マーカーを選択中：ドラッグで移動、「削除」で消せます。'
-    : c ? `選択中：${A(c.asset).name}（${fmt(c.dur)}）　端をドラッグで長さ、真ん中をドラッグで${c.track === 'v' ? '並べ替え' : '移動'}。`
+    : c ? `選択中：${nameOf(c)}（${fmt(c.dur)}）　端をドラッグで長さ、真ん中をドラッグで${c.track === 'v' ? '並べ替え' : '移動'}。`
       : 'クリップをクリックで選択。端をドラッグすると長さが変わります。目盛りをクリックで再生位置を動かせます。';
 }
 
@@ -536,7 +546,9 @@ function renderInspector() {
   const isV = c?.track === 'v';
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === st.tab);
   const audioTab = st.tab === 'audio';
-  $('inspNone').hidden = isV || audioTab;
+  $('inspNone').hidden = isV || audioTab || st.tab === 'text';
+  $('textBody').hidden = st.tab !== 'text';
+  renderText(c);
   $('trBody').hidden = !isV || st.tab !== 'tr';
   $('colorBody').hidden = !isV || st.tab !== 'color';
   $('motionBody').hidden = !isV || st.tab !== 'motion';
@@ -666,6 +678,73 @@ function renderColor(c) {
   $('look').value = c.color?.look ?? '';
   $('look').disabled = st.busy;
   $('btnColorReset').disabled = st.busy || !c.color;
+}
+
+// ---------- 文字 ----------
+const TEXT_DEF = {
+  t: { text: 'タイトル', size: 10, x: 50, y: 50, color: '#ffffff', outline: true, box: false },
+  s: { text: '', size: 5.5, x: 50, y: 88, color: '#ffffff', outline: true, box: false },
+};
+const selText = () => { const c = clip(st.sel); return c && isText(c) ? c : null; };
+function addText() {
+  if (st.busy) return;
+  pause();
+  const c = { id: 'c' + uid++, track: 't', start: 0, in: 0, dur: 3, ...TEXT_DEF.t };
+  c.start = place(c, q(st.t));
+  st.clips.push(c);
+  st.sel = c.id; st.selMk = null; st.tab = 'text';
+  $('drop').hidden = true; $('editor').hidden = false;
+  commit('文字を追加');
+  $('textInput').focus();
+  $('textInput').select();
+}
+/** 字幕ファイルの中身を、字幕トラックに並べる（今ある字幕は置き換える）。返すもの: 並べた数 */
+function importSrt(src) {
+  const subs = parseSrt(src);
+  if (!subs.length) return 0;
+  st.clips = st.clips.filter((c) => c.track !== 's');
+  subs.forEach((s, i) => {
+    const start = q(s.start);
+    const end = q(Math.min(s.end, subs[i + 1]?.start ?? Infinity)); // 次の字幕と重ならないようにする
+    if (end - start < 1 / fps()) return;
+    st.clips.push({ id: 'c' + uid++, track: 's', start, in: 0, dur: end - start, ...TEXT_DEF.s, text: s.text });
+  });
+  return subs.length;
+}
+const syncTextSliders = buildSliders($('textRows'), [
+  ['size', '大きさ', 2, 30, 0.5, 8], ['x', '位置（横）', 0, 100, 1, 50], ['y', '位置（縦）', 0, 100, 1, 50],
+], (c) => c, (c, key, v) => { c[key] = v; }, '文字', selText);
+$('textInput').oninput = (e) => { const c = selText(); if (c && !st.busy) { c.text = e.target.value; $('textInput').dataset.dirty = '1'; } };
+$('textInput').onchange = () => { if (selText() && $('textInput').dataset.dirty) { delete $('textInput').dataset.dirty; commit('文字を変更'); } };
+$('textColor').oninput = (e) => { const c = selText(); if (c && !st.busy) c.color = e.target.value; };
+$('textColor').onchange = () => { if (selText()) commit('文字：色'); };
+for (const [id, key, label] of [['textOutline', 'outline', '縁取り'], ['textBox', 'box', '背景の帯']]) {
+  $(id).onchange = (e) => { const c = selText(); if (!c || st.busy) return; c[key] = e.target.checked; commit(`文字：${label}${e.target.checked ? 'あり' : 'なし'}`); };
+}
+$('btnSrt').onclick = () => $('srtFile').click();
+$('srtFile').onchange = async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f || st.busy) return;
+  pause();
+  const n = importSrt(await f.text());
+  if (!n) { say(`${f.name}：字幕を読み取れませんでした`, true); return; }
+  st.sel = null;
+  say(`字幕を ${n}個 並べました`);
+  commit(`字幕を読み込み：${f.name}`);
+};
+function renderText(c) {
+  const ok = !!c && isText(c);
+  $('textNone').hidden = ok;
+  $('textEdit').hidden = !ok;
+  $('btnSrt').disabled = st.busy;
+  if (!ok) return;
+  if (document.activeElement !== $('textInput')) $('textInput').value = c.text ?? '';
+  $('textInput').disabled = st.busy;
+  syncTextSliders(c);
+  $('textColor').value = c.color ?? '#ffffff';
+  $('textOutline').checked = !!c.outline;
+  $('textBox').checked = !!c.box;
 }
 
 // ---------- 音 ----------
@@ -983,6 +1062,7 @@ function drawClips() {
     const c = clip(el.dataset.id);
     if (!c) continue;
     const a = A(c.asset);
+    if (!a) continue; // 文字クリップに絵はない
     const L = c.start * st.pps, W = c.dur * st.pps, H = c.track === 'v' ? 54 : 40;
     const x0 = Math.max(0, sl - L - 60), x1 = Math.min(W, sl + vw - L + 60);
     const cv = el.firstChild;
@@ -1019,7 +1099,7 @@ function drawClips() {
 // ---------- 再生 ----------
 function elFor(c) {
   const a = A(c.asset);
-  return a.els ? a.els[track(c.track).indexOf(c) % 2] : null;
+  return a?.els ? a.els[track(c.track).indexOf(c) % 2] : null;
 }
 function pause() { st.playing = false; }
 function togglePlay() {
@@ -1082,7 +1162,7 @@ function drawPreview(info) {
   compose(g, W, H, st.t, act, (x, ctx) => {
     const a = A(x.c.asset);
     ctx.drawImage(a.kind === 'image' ? a.bitmap : elFor(x.c), ...x.rect);
-  });
+  }, st.clips.filter((c) => isText(c) && covers(c, st.t)));
 }
 
 let lastNow = performance.now(), stall = 0;
@@ -1090,7 +1170,7 @@ function tick(now) {
   requestAnimationFrame(tick);
   const dt = Math.min(0.1, (now - lastNow) / 1000);
   lastNow = now;
-  if (!st.assets.length) return;
+  if (!st.assets.length && !st.clips.length) return;
   const T = total();
   if (st.playing && !st.busy) {
     // 動画が映っている間は、その動画の進み具合を時計にする（絵と音がずれない）
@@ -1129,7 +1209,7 @@ async function doExport() {
   if (st.busy || !st.clips.length) return;
   pause();
   const first = track('v')[0] ?? track('a')[0];
-  const src = A(first.asset).name;
+  const src = (first && A(first.asset).name) || '文字';
   const dot = src.lastIndexOf('.');
   const name = `${dot > 0 ? src.slice(0, dot) : src}_edit.mp4`;
 
@@ -1206,6 +1286,7 @@ $('btnNextFrame').onclick = () => stepFrame(1);
 $('btnCut').onclick = cutHere;
 $('btnDel').onclick = deleteSel;
 $('btnMark').onclick = addMarker;
+$('btnText').onclick = addText;
 $('btnSnap').onclick = () => { st.snap = !st.snap; render(); };
 $('btnUndo').onclick = () => goHist(st.hi - 1);
 $('btnRedo').onclick = () => goHist(st.hi + 1);
@@ -1217,7 +1298,8 @@ $('btnExport').onclick = () => doExport().catch((e) => say(`書き出しに失�
 $('btnCancel').onclick = () => st.abort?.abort();
 
 addEventListener('keydown', (e) => {
-  if (!st.assets.length || e.altKey) return;
+  if ((!st.assets.length && !st.clips.length) || e.altKey) return;
+  if (e.target.matches('textarea, input[type=text]')) return; // 文字を打っている間は、ショートカットを効かせない
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (e.metaKey || e.ctrlKey) {
     if (key === 'z') { e.preventDefault(); goHist(st.hi + (e.shiftKey ? 1 : -1)); }
@@ -1227,7 +1309,7 @@ addEventListener('keydown', (e) => {
   if (e.target.matches('select')) return;
   if (e.target.matches('input[type=range]') && e.key.startsWith('Arrow')) return;
   const map = {
-    ' ': togglePlay, ArrowLeft: () => stepFrame(-1), ArrowRight: () => stepFrame(1),
+    t: addText, ' ': togglePlay, ArrowLeft: () => stepFrame(-1), ArrowRight: () => stepFrame(1),
     ArrowUp: () => stepPoint(-1), ArrowDown: () => stepPoint(1),
     c: cutHere, s: cutHere, x: deleteSel, Delete: deleteSel, Backspace: deleteSel,
     m: addMarker, n: () => { st.snap = !st.snap; render(); },
@@ -1239,7 +1321,7 @@ addEventListener('keydown', (e) => {
   e.preventDefault();
   fn();
 });
-addEventListener('resize', () => { if (st.assets.length) render(); });
+addEventListener('resize', () => { if (st.assets.length || st.clips.length) render(); });
 
 st.hist.push({ label: 'はじめ', data: snapshot() });
 st.hi = 0;

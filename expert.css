@@ -2,9 +2,12 @@
 body.expert main { max-width: 1500px; }
 body.expert #fileInfo { text-align: right; }
 
-#top { display: grid; grid-template-columns: 230px minmax(0, 1fr) 190px; gap: 14px; align-items: stretch; }
-@media (max-width: 900px) { #top { grid-template-columns: 1fr; } }
-#top .panel { padding: 10px 12px; display: flex; flex-direction: column; min-height: 0; max-height: calc(48vh + 56px); }
+#top { display: grid; grid-template-columns: 210px minmax(0, 1fr) 340px; gap: 14px; align-items: stretch; height: calc(48vh + 58px); }
+@media (max-width: 900px) { #top { grid-template-columns: 1fr; height: auto; } }
+#top .panel { padding: 10px 12px; display: flex; flex-direction: column; min-height: 0; }
+#leftCol { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+#leftCol .panel { flex: 1; }
+#top #inspector { display: block; overflow-y: auto; }
 .paneHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .paneHead button { padding: 2px 10px; font-size: 13px; }
 
@@ -34,12 +37,21 @@ button.toggle.on { border-color: var(--sel); color: var(--sel); }
 #tlWrap { display: flex; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; user-select: none; }
 #tlHead { width: 44px; flex: none; border-right: 1px solid var(--line); font-size: 12px; color: var(--sub); text-align: center; }
 #tlHead .hR { height: 26px; border-bottom: 1px solid var(--line); }
+#tlHead .hT { height: 30px; line-height: 30px; border-bottom: 1px solid var(--line); }
 #tlHead .hV { height: 64px; line-height: 64px; border-bottom: 1px solid var(--line); }
 #tlHead .hA { height: 50px; line-height: 50px; }
 #tl { flex: 1; overflow-x: auto; overflow-y: hidden; position: relative; }
-#tlInner { position: relative; height: 154px; touch-action: pan-x; cursor: default; }
+#tlInner { position: relative; touch-action: pan-x; cursor: default; }
 #ruler { position: sticky; left: 0; display: block; height: 26px; border-bottom: 1px solid var(--line); box-sizing: content-box; }
 .track { position: relative; }
+.track.txt { height: 30px; border-bottom: 1px solid var(--line); }
+.track.txt .clip { top: 3px; bottom: 3px; border-color: #a58a3a; background: #4a3d16; }
+.track.txt .clip .nm { background: none; top: 3px; }
+#trackS .clip { border-color: #8a6aa8; background: #3a2a4c; }
+#textInput {
+  width: 100%; font: inherit; color: var(--text); background: #15171c; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; resize: vertical; margin-top: 6px;
+}
+#textColor { width: 36px; height: 26px; padding: 0; border: 1px solid var(--line); background: none; vertical-align: middle; }
 #trackV { height: 64px; border-bottom: 1px solid var(--line); }
 #trackA { height: 50px; }
 
@@ -73,13 +85,12 @@ button.toggle.on { border-color: var(--sel); color: var(--sel); }
 #playhead::before { content: ''; position: absolute; left: -5px; top: 0; border: 6px solid transparent; border-top: 9px solid #ff5a5a; }
 #snapLine { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--sel); pointer-events: none; z-index: 5; }
 
-#bottom { margin-top: 14px; grid-template-columns: 3fr 2fr; }
-@media (max-width: 760px) { #bottom { grid-template-columns: 1fr; } }
+#bottom { margin-top: 14px; }
+#inspector .row { margin: 8px 0; gap: 8px; }
 .tabs { display: flex; gap: 4px; margin-bottom: 4px; }
-.tabs button { padding: 3px 14px; font-size: 13px; background: none; color: var(--sub); }
+.tabs button { padding: 3px 0; flex: 1; font-size: 13px; background: none; color: var(--sub); }
 .tabs button.on { background: #2a2e38; color: var(--text); border-color: var(--accent); }
-.sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 24px; }
-@media (max-width: 1000px) { .sliders { grid-template-columns: 1fr; } }
+.sliders { display: grid; grid-template-columns: 1fr; gap: 0; }
 .sliders .sRow { display: flex; align-items: center; gap: 8px; font-size: 13px; height: 30px; }
 .sliders .sRow span:first-child { width: 96px; flex: none; }
 .sliders .sRow input { flex: 1; min-width: 60px; width: auto !important; }
@@ -95,7 +106,8 @@ button.toggle.on { border-color: var(--sel); color: var(--sel); }
 #inspector select {
   font: inherit; color: var(--text); background: #2a2e38; border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px;
 }
-#inspector input[type=range] { width: 160px; accent-color: var(--accent); }
+#inspector input[type=range] { width: 110px; accent-color: var(--accent); }
+#inspector #trBody .lbl { width: 100%; }
 
 /* つなぎの印（クリップの上に重ねる） */
 .trMark {

@@ -133,6 +133,7 @@ export async function exportProject({ proj, clips, assets, master = MASTER_DEF, 
     ...x, a: A.get(x.c.asset), rect: fit(A.get(x.c.asset).w, A.get(x.c.asset).h),
     n0: Math.round(x.c.start * fps), n1: Math.min(frames, Math.round((x.c.start + x.c.dur) * fps)),
   }));
+  const tClips = clips.filter((c) => c.track === 't' || c.track === 's');
   const draw = (x, g) => {
     if (x.a.kind === 'image') g.drawImage(x.a.bitmap, ...fit(x.a.w, x.a.h));
     else x.sample?.draw(g, ...fit(x.a.w, x.a.h));
@@ -157,7 +158,7 @@ export async function exportProject({ proj, clips, assets, master = MASTER_DEF, 
             }
             x.sample = (await it.next()).value ?? null;
           }
-          compose(ctx, w, h, t, act, draw);
+          compose(ctx, w, h, t, act, draw, tClips.filter((c) => c.start <= t + 1e-6 && t < c.start + c.dur - 1e-6));
           await vSource.add(t, 1 / fps);
         } finally {
           for (const x of act) { x.sample?.close(); x.sample = null; }
@@ -174,7 +175,7 @@ export async function exportProject({ proj, clips, assets, master = MASTER_DEF, 
   })();
 
   const gens = [videoGen];
-  const aClips = clips.map((c) => ({ c, a: A.get(c.asset), x: info.find((x) => x.c === c) })).filter((x) => x.a.at);
+  const aClips = clips.map((c) => ({ c, a: A.get(c.asset), x: info.find((x) => x.c === c) })).filter((x) => x.a?.at);
   if (aClips.length) {
     if (!(await canEncodeAudio('aac', { numberOfChannels: CH, sampleRate: RATE, bitrate: 192e3 }))) {
       throw new UserError('このブラウザでは音の書き出しができません');

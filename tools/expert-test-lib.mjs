@@ -3,9 +3,9 @@ import puppeteer from 'puppeteer-core';
 import fs from 'node:fs';
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function start(S, files = ['a.mp4', 'pic.png', 'b.mov', 'bgm.wav']) {
-  const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', args: ['--autoplay-policy=no-user-gesture-required', '--window-size=1440,1100'] });
+  const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', args: ['--autoplay-policy=no-user-gesture-required', '--window-size=1440,900'] });
   const page = await browser.newPage();
-  await page.setViewport({ width: 1440, height: 1100, deviceScaleFactor: 1 });
+  await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
   const errs = [];
   page.on('pageerror', (e) => errs.push('PAGEERROR ' + e.message));
   page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !/favicon/.test(m.location()?.url ?? '')) errs.push(m.text()); });
@@ -13,9 +13,9 @@ export async function start(S, files = ['a.mp4', 'pic.png', 'b.mov', 'bgm.wav'])
   await page.goto('http://127.0.0.1:4517/expert.html', { waitUntil: 'networkidle0' });
   await (await page.$('#file')).uploadFile(...files.map((f) => `${S}/test/${f}`));
   await page.waitForSelector('#editor:not([hidden])'); await wait(2500);
-  const b = await (await page.$('#tlInner')).boundingBox();
-  const Y = { r: b.y + 13, v: b.y + 58, a: b.y + 115 };
-  const X = (t) => page.evaluate((t) => document.getElementById('tlInner').getBoundingClientRect().left + t * window.__ex.pps, t);
+  const mid = async (id) => { const b = await (await page.$(id)).boundingBox(); return b.y + b.height / 2; };
+  const Y = { r: await mid('#ruler'), v: await mid('#trackV'), a: await mid('#trackA'), t: await mid('#trackT'), s: await mid('#trackS') };
+  const X = (t) => page.evaluate((t) => { scrollTo(0, 0); return document.getElementById('tlInner').getBoundingClientRect().left + t * window.__ex.pps; }, t);
   const h = {
     browser, page, errs, X, Y,
     txt: (id) => page.$eval('#' + id, (e) => e.textContent),
