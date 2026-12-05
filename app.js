@@ -25,7 +25,9 @@ const fmt = (t) => {
 };
 const say = (text, err = false) => { $('msg').textContent = text; $('msg').classList.toggle('err', err); };
 const lossless = () => st.mode === 'lossless';
-const pct = (t) => `${st.total ? (t / st.total) * 100 : 0}%`;
+// タイムラインの横幅は「元の動画の長さ」に合わせる。削除すると、その分だけ帯が短くなって右が空く。
+const scale = () => (st.media ? Math.max(st.total, st.media.duration - st.media.start) : 0);
+const pct = (t) => `${scale() ? (t / scale()) * 100 : 0}%`;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const half = () => 0.5 / st.media.frameRate;
 
@@ -111,6 +113,7 @@ async function loadFile(file) {
   $('fileInfo').textContent = `${file.name}　${media.width}×${media.height}　${fmt(media.duration)}`;
   say('');
   changed(0);
+  makeThumbs();
 }
 
 // ---------- カットと削除 ----------
@@ -169,8 +172,17 @@ function removeClip(i) {
   if (st.busy) return;
   video.pause();
   const off = st.R[i].off;
+  const ghost = { ...st.R[i] };
+  const from = new Map(st.R.map((r) => [st.clips[r.index], r.off]));
   say('');
-  if (edit(() => { st.clips = st.clips.filter((_, idx) => idx !== st.R[i].index); })) { st.pick = null; changed(off); }
+  if (edit(() => { st.clips = st.clips.filter((_, idx) => idx !== st.R[i].index); })) {
+    st.pick = null;
+    changed(off);
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      anim = { ghost, from, t0: performance.now() };
+      animStep();
+    }
+  }
 }
 function undo() {
   if (st.busy || !st.history.length) return;
@@ -182,6 +194,45 @@ function undo() {
 }
 
 // ---------- 表示 ----------
+// 削除したときの動き：消したかたまりが縮み、後ろのかたまりが左へ寄る
+let anim = null;
+const ANIM_MS = 280;
+/** いま画面に出す並び。動いている途中は、前の位置から今の位置へ少しずつ寄せる。 */
+function layout() {
+  const p = anim ? 1 - (1 - clamp((performance.now() - anim.t0) / ANIM_MS, 0, 1)) ** 3 : 1;
+  const out = [];
+  if (anim && p < 1) out.push({ r: anim.ghost, off: anim.ghost.off, len: anim.ghost.len * (1 - p), ghost: true });
+  st.R.forEach((r, i) => {
+    const from = anim?.from.get(st.clips[r.index]);
+    out.push({ r, off: from === undefined ? r.off : from + (r.off - from) * p, len: r.len, no: i + 1 });
+  });
+  return out;
+}
+function animStep() {
+  if (!anim) return;
+  const done = performance.now() - anim.t0 >= ANIM_MS;
+  if (done) anim = null;
+  queueStrip();
+  drawBlocks();
+  if (!done) requestAnimationFrame(animStep);
+}
+/** クリップ1つずつを、角の丸い枠で囲んだかたまりとして見せる。 */
+function drawBlocks() {
+  const bounds = $('bounds');
+  bounds.textContent = '';
+  for (const b of layout()) {
+    if (b.ghost) continue;
+    const el = document.createElement('div');
+    el.className = `blk${st.clips[b.r.index] === st.pick ? ' picked' : ''}`;
+    el.style.left = `calc(${pct(b.off)} + 1.5px)`;
+    el.style.width = `calc(${pct(b.len)} - 3px)`;
+    const no = document.createElement('b');
+    no.textContent = b.no;
+    el.append(no);
+    bounds.append(el);
+  }
+}
+
 let dragFrom = null;
 function render() {
   const m = st.media;
@@ -196,13 +247,7 @@ function render() {
       keys.append(i);
     }
   }
-  const bounds = $('bounds');
-  bounds.textContent = '';
-  for (const r of st.R.slice(1)) {
-    const i = document.createElement('i');
-    i.style.left = pct(r.off);
-    bounds.append(i);
-  }
+  drawBlocks();
 
   const list = $('clipList');
   list.textContent = '';
@@ -254,7 +299,7 @@ function render() {
   const pi = pickedIndex();
   const selEl = $('sel');
   if (pi >= 0) {
-    selEl.hidden = false;
+    selEl.hidden = true; // 選んだ印は、かたまりの枠の色で見せる
     selEl.style.left = pct(st.R[pi].off);
     selEl.style.width = pct(st.R[pi].len);
     $('selInfo').textContent = `選択中：${pi + 1}番（${fmt(st.R[pi].len)}）`;
@@ -313,45 +358,65 @@ function tick() {
 }
 requestAnimationFrame(tick);
 
-// タイムラインに並べるコマ（小さな絵）。編集後の並びで描く。
-let stripJob = 0, stripTimer = 0, stripVideo = null;
-function queueStrip() {
-  clearTimeout(stripTimer);
-  stripTimer = setTimeout(buildStrip, 150);
-}
-async function buildStrip() {
-  const job = ++stripJob;
+// タイムラインに並べるコマ（小さな絵）。読み込んだときに元の動画から一定の間隔で作っておき、
+// 編集のたびに、クリップごとのかたまりとしてすぐ描き直す。
+let thumbJob = 0;
+async function makeThumbs() {
+  const job = ++thumbJob;
   const m = st.media;
+  st.thumbs = [];
+  const v = document.createElement('video');
+  v.muted = true; v.preload = 'auto';
+  v.src = st.url;
+  try {
+    if (v.readyState < 2) await new Promise((ok, ng) => { v.onloadeddata = ok; v.onerror = ng; });
+    const len = m.duration - m.start;
+    const n = clamp(Math.ceil(len / 2), 8, 60);
+    for (let i = 0; i < n; i++) {
+      if (job !== thumbJob) break;
+      const t = Math.min(m.duration - 0.05, m.start + (i + 0.5) * (len / n));
+      await new Promise((ok, ng) => { v.onseeked = ok; v.onerror = ng; v.currentTime = t; });
+      if (job !== thumbJob) break;
+      const cv = document.createElement('canvas');
+      cv.width = 160; cv.height = Math.max(2, Math.round(160 * m.height / m.width));
+      cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height);
+      st.thumbs.push({ t, cv });
+      queueStrip();
+    }
+  } catch { /* 絵が出せない形式でも、編集と書き出しはできる */ }
+  v.removeAttribute('src');
+  v.load();
+}
+function queueStrip() {
+  const m = st.media;
+  if (!m) return;
   const cv = $('strip');
   const dpr = window.devicePixelRatio || 1;
   const W = timeline.clientWidth, H = timeline.clientHeight;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  const g = cv.getContext('2d');
+  g.scale(dpr, dpr);
+  const pps = W / scale(); // 1秒あたりの横幅
   const tw = Math.max(40, H * (m.width / m.height));
-  const n = Math.max(1, Math.ceil(W / tw));
-  const tmp = document.createElement('canvas');
-  tmp.width = W * dpr; tmp.height = H * dpr;
-  const g = tmp.getContext('2d');
-  if (!stripVideo || stripVideo.dataset.url !== st.url) {
-    stripVideo = document.createElement('video');
-    stripVideo.muted = true; stripVideo.preload = 'auto';
-    stripVideo.dataset.url = st.url;
-    stripVideo.src = st.url;
-  }
-  const v = stripVideo;
-  try {
-    if (v.readyState < 2) await new Promise((ok, ng) => { v.onloadeddata = ok; v.onerror = ng; });
-    for (let i = 0; i < n; i++) {
-      if (job !== stripJob) return;
-      const p = locate(((i + 0.5) / n) * st.total);
-      const t = Math.min(m.duration - 0.05, p.src);
-      if (Math.abs(v.currentTime - t) > 0.001) {
-        await new Promise((ok, ng) => { v.onseeked = ok; v.onerror = ng; v.currentTime = t; });
-      }
-      if (job !== stripJob) return;
-      g.drawImage(v, (i * W / n) * dpr, 0, (W / n) * dpr, H * dpr);
+  const thumbs = st.thumbs ?? [];
+  for (const { r, off, len, ghost } of layout()) {
+    const x0 = off * pps + 1.5, w = len * pps - 3;
+    if (w <= 0) continue;
+    g.save();
+    if (ghost) g.globalAlpha = 0.5;
+    g.beginPath();
+    g.roundRect(x0, 2, w, H - 4, 6);
+    g.clip();
+    g.fillStyle = '#2a3550';
+    g.fillRect(x0, 0, w, H);
+    for (let k = 0; thumbs.length && k * tw < w; k++) {
+      const t = r.start + ((k + 0.5) * tw) / pps;
+      let best = thumbs[0];
+      for (const th of thumbs) if (Math.abs(th.t - t) < Math.abs(best.t - t)) best = th;
+      g.drawImage(best.cv, x0 + k * tw, 0, tw, H);
     }
-  } catch { return; /* 絵が出せない形式でも、編集と書き出しはできる */ }
-  cv.width = tmp.width; cv.height = tmp.height;
-  cv.getContext('2d').drawImage(tmp, 0, 0);
+    g.restore();
+  }
 }
 
 // ---------- 再生・移動 ----------
@@ -394,7 +459,7 @@ function stepFrame(dir) {
   let drag = null;
   const at = (e) => {
     const r = timeline.getBoundingClientRect();
-    return clamp((e.clientX - r.left) / r.width, 0, 1) * st.total;
+    return clamp(((e.clientX - r.left) / r.width) * scale(), 0, st.total);
   };
   timeline.addEventListener('pointerdown', (e) => {
     if (!st.media || st.busy) return;

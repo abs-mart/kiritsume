@@ -59,10 +59,12 @@ button.ghost { background: none; color: var(--sub); }
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
   overflow: hidden; cursor: pointer; user-select: none; touch-action: none;
 }
-#strip { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .85; }
+#strip { position: absolute; inset: 0; width: 100%; height: 100%; }
 #keys, #bounds { position: absolute; inset: 0; pointer-events: none; }
 #keys i { position: absolute; bottom: 0; width: 1px; height: 8px; background: #fff9; }
-#bounds i { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: #15171c; box-shadow: 0 0 0 1px #fff8; }
+#bounds .blk { position: absolute; top: 2px; bottom: 2px; border: 1px solid #5a6a8f; border-radius: 6px; }
+#bounds .blk b { position: absolute; left: 4px; top: 3px; padding: 0 6px; border-radius: 4px; background: #000a; color: #fff; font-size: 11px; line-height: 16px; }
+#bounds .blk.picked { border: 2px solid var(--sel); box-shadow: 0 0 0 1px var(--sel); }
 #sel {
   position: absolute; top: 0; bottom: 0; pointer-events: none;
   background: #ffd24a44; border-left: 2px solid var(--sel); border-right: 2px solid var(--sel);
