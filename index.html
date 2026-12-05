@@ -37,7 +37,7 @@
     <div id="timeline">
       <canvas id="strip"></canvas>
       <div id="keys"></div>
-      <div id="cuts"></div>
+      <div id="bounds"></div>
       <div id="sel" hidden></div>
       <div id="head"></div>
     </div>
@@ -46,10 +46,12 @@
       <button id="btnIn" title="I">ここから</button>
       <button id="btnOut" title="O">ここまで</button>
       <button id="btnCut" class="danger" title="X" disabled>選んだ範囲をカット</button>
+      <button id="btnSplit" title="S">ここで分ける</button>
       <button id="btnUndo" disabled>ひとつ戻す</button>
       <span id="selInfo" class="note"></span>
     </div>
-    <div id="cutList"></div>
+    <div id="clipList"></div>
+    <p id="clipNote" class="note"></p>
 
     <div class="panels">
       <div class="panel">

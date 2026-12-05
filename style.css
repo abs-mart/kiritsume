@@ -57,26 +57,29 @@ button.ghost { background: none; color: var(--sub); }
   overflow: hidden; cursor: pointer; user-select: none; touch-action: none;
 }
 #strip { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .85; }
-#keys, #cuts { position: absolute; inset: 0; pointer-events: none; }
+#keys, #bounds { position: absolute; inset: 0; pointer-events: none; }
 #keys i { position: absolute; bottom: 0; width: 1px; height: 8px; background: #fff9; }
-#cuts i {
-  position: absolute; top: 0; bottom: 0;
-  background: repeating-linear-gradient(135deg, #ff5a5acc 0 6px, #7a1f1fcc 6px 12px);
-  border-left: 2px solid var(--cut); border-right: 2px solid var(--cut);
-}
+#bounds i { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: #15171c; box-shadow: 0 0 0 1px #fff8; }
 #sel {
   position: absolute; top: 0; bottom: 0; pointer-events: none;
   background: #ffd24a44; border-left: 2px solid var(--sel); border-right: 2px solid var(--sel);
 }
 #head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; pointer-events: none; box-shadow: 0 0 4px #000; }
 
-#cutList { display: flex; flex-wrap: wrap; gap: 8px; }
-#cutList span {
-  display: inline-flex; align-items: center; gap: 6px;
-  background: #3a2226; border: 1px solid #6b2f36; border-radius: 999px;
-  padding: 2px 4px 2px 12px; font-size: 13px; font-variant-numeric: tabular-nums;
+#clipList { display: flex; flex-wrap: wrap; gap: 8px; }
+.clip {
+  display: inline-flex; align-items: center; gap: 4px; cursor: grab;
+  background: #232a3a; border: 1px solid #3b4660; border-radius: 8px;
+  padding: 4px 4px 4px 10px; font-size: 13px; font-variant-numeric: tabular-nums;
 }
-#cutList button { border: 0; background: none; padding: 0 8px; color: #ffb3b3; }
+.clip b { color: var(--accent); margin-right: 4px; }
+.clip small { color: var(--sub); margin: 0 4px; }
+.clip.cur { border-color: var(--accent); background: #26344f; }
+.clip.dragging { opacity: .4; }
+.clip.dropL { box-shadow: -4px 0 0 var(--sel); }
+.clip.dropR { box-shadow: 4px 0 0 var(--sel); }
+.clip button { border: 0; background: none; padding: 0 6px; color: var(--sub); }
+.clip button:hover:not(:disabled) { color: var(--text); background: none; }
 
 .panels { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 18px; }
 @media (max-width: 760px) { .panels { grid-template-columns: 1fr; } }

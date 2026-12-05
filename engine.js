@@ -66,32 +66,34 @@ export function nearestKey(keyTimes, t) {
 }
 
 /**
- * カットの実際の範囲。無劣化のときは、終わり（＝続きが始まる位置）を映像の区切りに合わせる。
- * 切れない（短すぎる）ときは null。
+ * クリップ（元の動画の {start, end}。並び順＝書き出す順）を、実際に書き出せる範囲に直す。
+ * 無劣化のときは、各クリップの始まりを映像の区切りに合わせる。短すぎて残らないものは外す。
+ * 返すもの: [{ start, end, index }]（index は clips の中の位置）
  */
-export function resolveCut(media, cut, lossless) {
-  const frame = 1 / media.frameRate;
-  let start = Math.max(media.start, Math.min(cut.start, cut.end));
-  let end = Math.min(media.duration, Math.max(cut.start, cut.end));
-  if (start - media.start < frame * 0.5) start = media.start;
-  if (media.duration - end < frame * 0.5) end = media.duration;
-  else if (lossless) end = nearestKey(media.keyTimes, end);
-  if (end - start < frame * 0.5) return null;
-  return { start, end };
-}
-
-/** カットの一覧から、残す区間の一覧を作る。 */
-export function buildKeeps(media, cuts, lossless) {
-  const ranges = cuts.map((c) => resolveCut(media, c, lossless)).filter(Boolean)
-    .sort((a, b) => a.start - b.start);
-  const keeps = [];
-  let t = media.start;
-  for (const r of ranges) {
-    if (r.start - t > EPS) keeps.push({ start: t, end: r.start });
-    t = Math.max(t, r.end);
-  }
-  if (media.duration - t > EPS) keeps.push({ start: t, end: media.duration });
-  return keeps;
+export function resolveClips(media, clips, lossless) {
+  const half = 0.5 / media.frameRate;
+  const { keyTimes } = media;
+  const snap = (t) => (t <= media.start + half ? media.start : nearestKey(keyTimes, t));
+  const out = [];
+  clips.forEach((c, index) => {
+    let start = Math.max(media.start, c.start);
+    let end = Math.min(media.duration, c.end);
+    if (media.duration - end < half) end = media.duration;
+    if (lossless) {
+      const others = clips.filter((o) => o !== c);
+      let s = snap(start);
+      if (!others.some((o) => o.end === c.start)) {
+        // 元の動画で手前にあるクリップと重ならないようにする
+        const before = Math.max(media.start, ...others.filter((o) => o.end <= c.start + EPS).map((o) => o.end));
+        if (s < before - EPS) s = keyTimes.find((k) => k >= start - EPS) ?? Infinity;
+      }
+      start = s;
+      // 分けただけの境目は、続きのクリップの始まりと同じ位置にそろえる
+      if (end < media.duration && others.some((o) => o.start === c.end)) end = snap(end);
+    }
+    if (end - start >= half) out.push({ start, end, index });
+  });
+  return out;
 }
 
 /** 無劣化のときの、区間ごとの実際の始まり・終わりを決める。 */
@@ -153,12 +155,12 @@ async function pump(gens) {
  * 書き出す。
  * opts: { mode: 'lossless' | 'mp4', gain, mute, target, onProgress, signal }
  */
-export async function exportCut(media, cuts, opts) {
+export async function exportCut(media, clips, opts) {
   const { mode = 'lossless', gain = 1, mute = false, target, onProgress, signal } = opts;
   const lossless = mode === 'lossless';
   const { video, audio, vSink } = media;
 
-  const keeps = buildKeeps(media, cuts, lossless);
+  const keeps = resolveClips(media, clips, lossless);
   const { plan, total } = lossless ? await planLossless(media, keeps) : planExact(keeps);
   if (!plan.length) throw new UserError('残る部分がありません');
 
