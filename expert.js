@@ -31,7 +31,7 @@ const st = {
   t: 0, playing: false,
   pps: 40, snap: true,  // pps＝1秒あたりの横幅（px）
   hist: [], hi: -1,
-  proj: { w: 1920, h: 1080, fps: 30, set: false },
+  proj: { w: 1920, h: 1080, srcW: 1920, srcH: 1080, ratio: 'src', fps: 30, set: false }, // srcW・srcH＝最初に入れた動画の大きさ
   busy: false, abort: null,
 };
 window.__ex = st;
@@ -71,7 +71,7 @@ function place(c, want) {
 function setT(t) { st.t = clamp(t, 0, total()); }
 
 // ---------- 履歴 ----------
-const snapshot = () => JSON.stringify({ clips: st.clips, markers: st.markers, master: st.master });
+const snapshot = () => JSON.stringify({ clips: st.clips, markers: st.markers, master: st.master, ratio: st.proj.ratio });
 function commit(label) {
   st.hist.length = st.hi + 1;
   st.hist.push({ label, data: snapshot() });
@@ -87,6 +87,7 @@ function goHist(i) {
   st.markers = d.markers;
   st.master = d.master ?? structuredClone(MASTER_DEF);
   applyMaster();
+  if ((d.ratio ?? 'src') !== st.proj.ratio) { st.proj.ratio = d.ratio ?? 'src'; applyRatio(); }
   st.hi = i;
   if (!clip(st.sel)) st.sel = null;
   if (!st.markers.some((m) => m.id === st.selMk)) st.selMk = null;
@@ -139,8 +140,8 @@ async function addFiles(files) {
     st.assets.push(a);
     if (a.kind === 'video' && !st.proj.set) {
       // 書き出す画面の大きさとコマ数は、最初に入れた動画に合わせる
-      const even = (n) => Math.max(2, Math.round(n / 2) * 2);
-      st.proj = { w: even(a.w), h: even(a.h), fps: clamp(Math.round(a.fps), 10, 60), set: true };
+      st.proj = { ...st.proj, srcW: a.w, srcH: a.h, fps: clamp(Math.round(a.fps), 10, 60), set: true };
+      applyRatio();
       for (const c of st.clips) { c.start = q(c.start); c.dur = Math.max(MIN, q(c.dur)); }
       pack();
     }
@@ -174,6 +175,19 @@ function addClip(a) {
   return c;
 }
 
+// 画面の比率。短い辺は最初に入れた動画のまま、長い辺を比率に合わせる（1080 の動画なら 9:16 は 1080×1920）。
+const RATIOS = { src: null, '16:9': [16, 9], '9:16': [9, 16], '1:1': [1, 1], '4:5': [4, 5] };
+function applyRatio() {
+  const p = st.proj, r = RATIOS[p.ratio];
+  const even = (n) => Math.max(2, Math.round(n / 2) * 2);
+  if (!r) { p.w = even(p.srcW); p.h = even(p.srcH); }
+  else {
+    const short = Math.min(p.srcW, p.srcH);
+    if (r[0] >= r[1]) { p.h = even(short); p.w = even((short * r[0]) / r[1]); }
+    else { p.w = even(short); p.h = even((short * r[1]) / r[0]); }
+  }
+  sizePreview();
+}
 function sizePreview() {
   const s = Math.min(1, 1280 / st.proj.w);
   const w = Math.round(st.proj.w * s), h = Math.round(st.proj.h * s);
@@ -560,6 +574,9 @@ function render() {
   $('exportMute').disabled = st.busy;
   $('btnAdd').disabled = st.busy;
   $('fileInfo').textContent = st.assets.length || st.clips.length ? `${st.proj.w}×${st.proj.h}　${st.proj.fps}コマ/秒` : '';
+  $('ratioBox').hidden = !(st.assets.length || st.clips.length);
+  $('ratio').value = st.proj.ratio;
+  $('ratio').disabled = st.busy;
   if (!st.busy) $('outInfo').textContent = st.clips.length ? `書き出し後の長さ ${fmt(T)}` : 'タイムラインが空です';
   $('hint').textContent = st.selMk ? 'マーカーを選択中：ドラッグで移動、「削除」で消せます。'
     : c ? `選択中：${nameOf(c)}（${fmt(c.dur)}）　端をドラッグで長さ、真ん中をドラッグで${c.track === 'v' ? '並べ替え' : '移動'}。`
@@ -1315,6 +1332,12 @@ addEventListener('drop', (e) => {
 });
 
 $('btnPlay').onclick = togglePlay;
+$('ratio').onchange = (e) => {
+  if (st.busy) { e.target.value = st.proj.ratio; return; }
+  st.proj.ratio = e.target.value;
+  applyRatio();
+  commit(`比率：${e.target.selectedOptions[0].textContent}`);
+};
 $('btnStart').onclick = () => goEdge(false);
 $('btnEnd').onclick = () => goEdge(true);
 $('btnPrevPt').onclick = () => stepPoint(-1);
