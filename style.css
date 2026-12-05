@@ -75,6 +75,7 @@ button.ghost { background: none; color: var(--sub); }
 .clip b { color: var(--accent); margin-right: 4px; }
 .clip small { color: var(--sub); margin: 0 4px; }
 .clip.cur { border-color: var(--accent); background: #26344f; }
+.clip.picked { border-color: var(--sel); box-shadow: 0 0 0 1px var(--sel); }
 .clip.dragging { opacity: .4; }
 .clip.dropL { box-shadow: -4px 0 0 var(--sel); }
 .clip.dropR { box-shadow: 4px 0 0 var(--sel); }

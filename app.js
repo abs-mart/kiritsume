@@ -11,7 +11,7 @@ const st = {
   clips: [], history: [],
   R: [], total: 0, marks: [],   // 実際に書き出す範囲（off＝編集後の始まり, len＝長さ）と、区切りの位置
   out: 0, cur: 0,               // 再生位置（編集後の時間）と、いま居るクリップ
-  sel: { a: null, b: null },    // 選択中の範囲（編集後の時間）
+  pick: null,                   // 選択中のクリップ（st.clips の中の1つ）
   gain: 1, mute: false, mode: 'lossless',
   busy: false, abort: null,
 };
@@ -102,7 +102,7 @@ async function loadFile(file) {
   Object.assign(st, {
     file, media, url: URL.createObjectURL(file),
     clips: [{ start: media.start, end: media.duration }], history: [],
-    sel: { a: null, b: null }, out: 0, cur: 0,
+    pick: null, out: 0, cur: 0,
   });
   video.src = st.url;
   $('drop').hidden = true;
@@ -113,75 +113,27 @@ async function loadFile(file) {
   changed(0);
 }
 
-// ---------- 範囲 ----------
-/** 選択中の範囲を、実際に切れる範囲に直す。無劣化のときは、終わりを映像の区切りに合わせる。 */
-function resolveSel() {
-  if (st.sel.a === null || st.sel.b === null || !st.R.length) return null;
-  let A = clamp(Math.min(st.sel.a, st.sel.b), 0, st.total);
-  let B = clamp(Math.max(st.sel.a, st.sel.b), 0, st.total);
-  const h = half();
-  const la = locate(A), lb = locate(B, true);
-  const ca = st.R[la.i], cb = st.R[lb.i];
-  if (A - ca.off < h) A = ca.off;
-  const endB = cb.off + cb.len;
-  if (endB - B < h) B = endB;
-  else if (lossless()) {
-    const k = nearestKey(st.media.keyTimes, lb.src);
-    if (k <= cb.start + 1e-6) B = cb.off;
-    else if (k >= cb.end - h) B = endB;
-    else B = cb.off + k - cb.start;
-  }
-  if (B - A < h) return null;
-  return { A, B };
+// ---------- カットと削除 ----------
+const pickedIndex = () => st.R.findIndex((r) => st.clips[r.index] === st.pick);
+function pickAt(o) {
+  const p = locate(o);
+  st.pick = p ? st.clips[st.R[p.i].index] : null;
+}
+function deletePicked() {
+  const i = pickedIndex();
+  if (i < 0 || st.busy) return;
+  if (st.R.length < 2) { say('先に「ここでカット」で切り分けてください', true); return; }
+  removeClip(i);
 }
 
-function afterSelect() {
-  const sel = resolveSel();
-  if (sel && lossless() && Math.abs(Math.max(st.sel.a, st.sel.b) - sel.B) > 0.02) {
-    say(`カットの終わりを映像の区切り（${fmt(sel.B)}）に合わせました`);
-  }
-  render();
-}
-function mark(which) {
-  if (!st.media || st.busy) return;
-  video.pause();
-  say('');
-  st.sel[which] = st.out;
-  afterSelect();
-}
-
-function cutSelection() {
-  const sel = resolveSel();
-  if (!sel || st.busy) return;
-  video.pause();
-  const { A, B } = sel;
-  const ok = edit(() => {
-    const byIndex = new Map(st.R.map((r) => [r.index, r]));
-    const next = [];
-    st.clips.forEach((raw, idx) => {
-      const r = byIndex.get(idx);
-      if (!r) { next.push(raw); return; }
-      const o0 = r.off, o1 = r.off + r.len;
-      if (B <= o0 + 1e-6 || A >= o1 - 1e-6) { next.push(raw); return; }
-      if (A > o0 + 1e-6) next.push({ start: raw.start, end: r.start + (A - o0) });
-      if (B < o1 - 1e-6) next.push({ start: r.start + (B - o0), end: raw.end });
-    });
-    st.clips = next;
-  });
-  if (!ok) return;
-  st.sel = { a: null, b: null };
-  say('');
-  changed(A);
-}
-
-function splitHere() {
+function cutHere() {
   if (!st.media || st.busy || !st.R.length) return;
   video.pause();
   const p = locate(st.out);
   const r = st.R[p.i];
   const t = lossless() ? nearestKey(st.media.keyTimes, p.src) : p.src;
   if (t <= r.start + half() || t >= r.end - half()) {
-    say(lossless() ? 'ここでは分けられません（近くに映像の区切りがありません）' : 'ここでは分けられません', true);
+    say(lossless() ? 'ここでは切れません（近くに映像の区切りがありません）' : 'ここでは切れません', true);
     return;
   }
   edit(() => {
@@ -189,7 +141,8 @@ function splitHere() {
     st.clips = [...st.clips];
     st.clips.splice(r.index, 1, { start: raw.start, end: t }, { start: t, end: raw.end });
   });
-  say(lossless() && Math.abs(t - p.src) > 0.02 ? '映像の区切りに合わせて分けました' : '');
+  st.pick = null;
+  say(lossless() && Math.abs(t - p.src) > 0.02 ? `映像の区切り（${fmt(r.off + t - r.start)}）に合わせて切りました` : '');
   changed(r.off + t - r.start);
 }
 
@@ -217,14 +170,14 @@ function removeClip(i) {
   video.pause();
   const off = st.R[i].off;
   say('');
-  if (edit(() => { st.clips = st.clips.filter((_, idx) => idx !== st.R[i].index); })) changed(off);
+  if (edit(() => { st.clips = st.clips.filter((_, idx) => idx !== st.R[i].index); })) { st.pick = null; changed(off); }
 }
 function undo() {
   if (st.busy || !st.history.length) return;
   video.pause();
   st.clips = JSON.parse(st.history.pop());
   say('');
-  st.sel = { a: null, b: null };
+  st.pick = null;
   changed();
 }
 
@@ -269,9 +222,10 @@ function render() {
     if (many) {
       btn('◀', '前へ動かす', () => moveClip(i, i - 1, false), i === 0);
       btn('▶', '後ろへ動かす', () => moveClip(i, i + 1, true), i === st.R.length - 1);
-      btn('✕', 'このクリップを消す', () => removeClip(i), false);
+      btn('✕', 'この部分を削除', () => removeClip(i), false);
     }
-    el.onclick = () => { if (!st.busy) { video.pause(); seekOut(r.off); } };
+    if (st.clips[r.index] === st.pick) el.classList.add('picked');
+    el.onclick = () => { if (!st.busy) { video.pause(); st.pick = st.clips[r.index]; seekOut(r.off); render(); } };
     el.ondragstart = (e) => { dragFrom = i; el.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i)); };
     el.ondragend = () => { dragFrom = null; for (const c of list.children) c.classList.remove('dragging', 'dropL', 'dropR'); };
     el.ondragover = (e) => {
@@ -294,29 +248,22 @@ function render() {
     };
     list.append(el);
   });
-  $('clipNote').textContent = many ? 'クリップはドラッグ（または ◀ ▶）で入れ替えできます。' : '';
+  $('clipNote').textContent = many ? '並んだ部分はドラッグ（または ◀ ▶）で入れ替えできます。' : '';
   lastCur = -1;
 
-  const sel = resolveSel();
+  const pi = pickedIndex();
   const selEl = $('sel');
-  const one = st.sel.a ?? st.sel.b;
-  const both = st.sel.a !== null && st.sel.b !== null;
-  if (sel) {
+  if (pi >= 0) {
     selEl.hidden = false;
-    selEl.style.left = pct(sel.A);
-    selEl.style.width = pct(sel.B - sel.A);
-    $('selInfo').textContent = `選択中 ${fmt(sel.A)} → ${fmt(sel.B)}（${fmt(sel.B - sel.A)}）`;
-  } else if (one !== null && !both) {
-    selEl.hidden = false;
-    selEl.style.left = pct(one);
-    selEl.style.width = '0';
-    $('selInfo').textContent = st.sel.a !== null ? '「ここまで」を押すと範囲が決まります' : '「ここから」を押すと範囲が決まります';
+    selEl.style.left = pct(st.R[pi].off);
+    selEl.style.width = pct(st.R[pi].len);
+    $('selInfo').textContent = `選択中：${pi + 1}番（${fmt(st.R[pi].len)}）`;
   } else {
     selEl.hidden = true;
-    $('selInfo').textContent = both ? '範囲が短すぎて切れません' : '';
+    $('selInfo').textContent = many ? 'いらない部分をクリックして「削除」' : '切りたい位置をクリックして「ここでカット」';
   }
-  $('btnCut').disabled = !sel || st.busy;
-  $('btnSplit').disabled = st.busy;
+  $('btnCut').disabled = st.busy;
+  $('btnDel').disabled = pi < 0 || !many || st.busy;
   $('btnUndo').disabled = !st.history.length || st.busy;
 
   if (!st.busy) $('outInfo').textContent = `書き出し後の長さ ${fmt(st.total)}`;
@@ -453,22 +400,14 @@ function stepFrame(dir) {
     if (!st.media || st.busy) return;
     timeline.setPointerCapture(e.pointerId);
     video.pause();
-    drag = { x: e.clientX, t: at(e), moved: false };
-    seekOut(drag.t);
-  });
-  timeline.addEventListener('pointermove', (e) => {
-    if (!drag) return;
+    drag = true;
     const t = at(e);
-    if (!drag.moved && Math.abs(e.clientX - drag.x) < 5) return;
-    drag.moved = true;
-    st.sel = { a: drag.t, b: t };
+    pickAt(t);
     seekOut(t);
     render();
   });
-  const end = () => {
-    if (drag?.moved) afterSelect();
-    drag = null;
-  };
+  timeline.addEventListener('pointermove', (e) => { if (drag) seekOut(at(e)); });
+  const end = () => { drag = null; };
   timeline.addEventListener('pointerup', end);
   timeline.addEventListener('pointercancel', end);
 }
@@ -565,10 +504,8 @@ $('btnPrevKey').onclick = () => stepKey(-1);
 $('btnNextKey').onclick = () => stepKey(1);
 $('btnPrevFrame').onclick = () => stepFrame(-1);
 $('btnNextFrame').onclick = () => stepFrame(1);
-$('btnIn').onclick = () => mark('a');
-$('btnOut').onclick = () => mark('b');
-$('btnCut').onclick = cutSelection;
-$('btnSplit').onclick = splitHere;
+$('btnCut').onclick = cutHere;
+$('btnDel').onclick = deletePicked;
 $('btnUndo').onclick = undo;
 $('gain').oninput = (e) => { st.gain = e.target.value / 100; applyGain(); render(); };
 $('btnGainReset').onclick = () => { st.gain = 1; $('gain').value = 100; applyGain(); render(); };
@@ -578,7 +515,6 @@ for (const r of document.querySelectorAll('input[name=mode]')) {
     if (st.busy || !st.media) return;
     video.pause();
     st.mode = r.value;
-    st.sel = { a: null, b: null };
     say('');
     changed();
   };
@@ -591,7 +527,7 @@ addEventListener('keydown', (e) => {
   if (e.target.matches('input[type=range], input[type=radio]') && e.key.startsWith('Arrow')) return;
   const map = {
     ' ': togglePlay, ArrowLeft: () => stepFrame(-1), ArrowRight: () => stepFrame(1),
-    i: () => mark('a'), o: () => mark('b'), x: cutSelection, s: splitHere,
+    c: cutHere, s: cutHere, x: deletePicked, Delete: deletePicked, Backspace: deletePicked,
   };
   const fn = map[e.key.length === 1 ? e.key.toLowerCase() : e.key];
   if (!fn) return;
