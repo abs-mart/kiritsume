@@ -1,5 +1,6 @@
 import { openMedia, exportCut, resolveClips, nearestKey, UserError } from './engine.js';
 import { BufferTarget, StreamTarget } from './vendor/mediabunny.min.mjs';
+import { saveScreenshot } from './screenshot.js';
 import { makePeaks, drawPeaks } from './peaks.js';
 
 const $ = (id) => document.getElementById(id);
@@ -65,7 +66,8 @@ function seekOut(o) {
   st.out = clamp(o, 0, st.total);
   const p = locate(st.out);
   st.cur = p.i;
-  video.currentTime = p.src;
+  // 最後のカットの終端では、削った次のコマに進めない。
+  video.currentTime = st.out === st.total ? Math.max(st.R[p.i].start, p.src - 1e-4) : p.src;
 }
 
 /** 編集した後に呼ぶ。 */
@@ -350,6 +352,7 @@ function tick() {
     }
     st.out = c.off + clamp(t - c.start, 0, c.len);
   }
+  $('btnScreenshot').disabled = st.busy || video.seeking || video.readyState < 2;
   $('head').style.left = pct(st.out);
   $('time').textContent = `${fmt(st.out)} / ${fmt(st.total)}`;
   $('btnPlay').textContent = video.paused ? '再生' : '停止';
@@ -597,6 +600,18 @@ addEventListener('drop', (e) => {
 });
 
 $('btnPlay').onclick = togglePlay;
+$('btnScreenshot').onclick = async () => {
+  if (!st.file || st.busy || video.seeking || video.readyState < 2) return;
+  const r = st.R[st.cur];
+  const time = r.off + clamp(video.currentTime - r.start, 0, r.len);
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    await saveScreenshot(canvas, st.file.name, fmt(time));
+  } catch (e) { say(`スクショを保存できませんでした：${e.message}`, true); }
+};
 $('btnStart').onclick = () => goEdge(false);
 $('btnEnd').onclick = () => goEdge(true);
 $('btnPrevKey').onclick = () => stepKey(-1);

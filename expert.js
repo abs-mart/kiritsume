@@ -1,6 +1,7 @@
 // エキスパートモードの画面。タイムラインは「映像」1本（すき間なく詰まる）と「音」1本（好きな位置に置ける）。
 import { BufferTarget, StreamTarget } from './vendor/mediabunny.min.mjs';
 import { openAsset, exportProject, UserError } from './expert-engine.js';
+import { saveScreenshot } from './screenshot.js';
 import { makePeaks, drawPeaks } from './peaks.js';
 import {
   TR, LOOKS, MOTION_KEYS, MOTION_DEF, MASTER_DEF, motionAt, hasColor, trLen, endLen, packV, buildV, compose, gainAt, clipGain, masterChain,
@@ -1164,17 +1165,17 @@ function togglePlay() {
 }
 
 /** 再生位置に合わせて、裏で持っている video / audio を動かす。 */
-function sync(info) {
+function sync(info, t) {
   const active = new Set();
   for (const c of st.clips) {
-    if (!covers(c, st.t)) continue;
+    if (!covers(c, t)) continue;
     const el = elFor(c);
     if (!el) continue;
     active.add(el);
     const x = c.track === 'v' ? info.find((i) => i.c === c) : null;
-    const gain = (x ? gainAt(x, st.t) : 1) * clipGain(c, st.t);
+    const gain = (x ? gainAt(x, t) : 1) * clipGain(c, t);
     if (el._gain) el._gain.gain.value = gain; else el.volume = clamp(gain, 0, 1);
-    const want = c.in + (st.t - c.start) * spd(c);
+    const want = c.in + (t - c.start) * spd(c);
     if (el.playbackRate !== spd(c)) { el.preservesPitch = false; el.playbackRate = spd(c); }
     if (st.playing) {
       if (el.paused) {
@@ -1189,7 +1190,7 @@ function sync(info) {
   if (st.playing) {
     // 次のクリップは、始まる少し前から頭出ししておく
     for (const k of ['v', 'a']) {
-      const next = track(k).find((o) => o.start > st.t && o.start - st.t < 1.5);
+      const next = track(k).find((o) => o.start > t && o.start - t < 1.5);
       const ne = next && elFor(next);
       if (ne && !active.has(ne) && ne.paused && !ne.seeking && Math.abs(ne.currentTime - next.in) > 0.03) ne.currentTime = next.in;
     }
@@ -1197,25 +1198,31 @@ function sync(info) {
   for (const a of st.assets) for (const el of a.els ?? []) if (!active.has(el) && !el.paused) el.pause();
 }
 
-function drawPreview(info) {
-  const g = pv.getContext('2d');
-  const W = pv.width, H = pv.height;
-  const act = info.filter((x) => covers(x.c, st.t));
+function drawPreview(info, t, canvas) {
+  const g = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const act = info.filter((x) => covers(x.c, t));
   for (const x of act) {
     const a = A(x.c.asset);
     if (a.kind === 'image') continue;
     const el = elFor(x.c);
-    if (el.readyState < 2 || el.seeking) return; // 用意できるまでは前の絵のまま
+    if (el.readyState < 2 || el.seeking) return false; // 用意できるまでは前の絵のまま
   }
   for (const x of act) {
     const a = A(x.c.asset);
     const s = Math.min(W / a.w, H / a.h);
     x.rect = [(W - a.w * s) / 2, (H - a.h * s) / 2, a.w * s, a.h * s];
   }
-  compose(g, W, H, st.t, act, (x, ctx) => {
+  compose(g, W, H, t, act, (x, ctx) => {
     const a = A(x.c.asset);
     ctx.drawImage(a.kind === 'image' ? a.bitmap : elFor(x.c), ...x.rect);
-  }, st.clips.filter((c) => isText(c) && covers(c, st.t)));
+  }, st.clips.filter((c) => isText(c) && covers(c, t)));
+  return true;
+}
+
+// 終端には次のコマがないため、プレビューとスクショには最後のコマを使う。
+function frameTime(end) {
+  return st.t < end ? st.t : Math.max(0, (Math.ceil(end * fps() - 1e-6) - 1) / fps());
 }
 
 let lastNow = performance.now(), stall = 0;
@@ -1244,8 +1251,10 @@ function tick(now) {
     if (x > tl.scrollLeft + tl.clientWidth - 30 || x < tl.scrollLeft) tl.scrollLeft = Math.max(0, x - 60);
   }
   const info = buildV(track('v'), q);
-  sync(info);
-  drawPreview(info);
+  const t = frameTime(T);
+  sync(info, t);
+  const ready = drawPreview(info, t, pv);
+  $('btnScreenshot').disabled = st.busy || !T || !ready;
   drawMeter(dt);
   if (st.tab === 'motion' && motionShownAt !== st.t) {
     const sc = clip(st.sel);
@@ -1332,6 +1341,20 @@ addEventListener('drop', (e) => {
 });
 
 $('btnPlay').onclick = togglePlay;
+$('btnScreenshot').onclick = async () => {
+  if (st.busy || !st.clips.length) return;
+  const t = frameTime(total());
+  const info = buildV(track('v'), q);
+  sync(info, t);
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = st.proj.w;
+    canvas.height = st.proj.h;
+    if (!drawPreview(info, t, canvas)) return;
+    const source = clipAt('v', t);
+    await saveScreenshot(canvas, source ? nameOf(source) : 'キリツメ', fmt(t));
+  } catch (e) { say(`スクショを保存できませんでした：${e.message}`, true); }
+};
 $('ratio').onchange = (e) => {
   if (st.busy) { e.target.value = st.proj.ratio; return; }
   st.proj.ratio = e.target.value;
