@@ -2,7 +2,7 @@
 import { BufferTarget, StreamTarget } from './vendor/mediabunny.min.mjs';
 import { openAsset, exportProject, UserError } from './expert-engine.js';
 import { saveScreenshot } from './screenshot.js';
-import { isProjectFile, own, readProject, relink, saveXml, ProjectError } from './project.js';
+import { isProjectFile, own, readProject, relink, saveXml, savePackage, askSaveKind, ProjectError } from './project.js';
 import { makePeaks, drawPeaks } from './peaks.js';
 import {
   TR, LOOKS, MOTION_KEYS, MOTION_DEF, MASTER_DEF, motionAt, hasColor, trLen, endLen, packV, buildV, compose, gainAt, clipGain, masterChain,
@@ -1561,10 +1561,26 @@ async function saveProject() {
   };
   const media = st.assets.map((a) => ({ id: a.id, file: a.file, kind: a.kind, duration: a.duration }));
   const first = st.assets.find((a) => a.kind === 'video') ?? st.assets[0];
+  const kind = await askSaveKind(media);
+  if (!kind) return;
+  if (kind === 'xml') {
+    try {
+      const name = await saveXml('expert', media, data, first?.name);
+      if (name) say(`プロジェクトを保存しました：${name}`);
+    } catch (e) { say(`保存できませんでした：${e.message}`, true); }
+    return;
+  }
+  st.busy = true;
+  render();
   try {
-    const name = await saveXml('expert', media, data, first?.name);
-    if (name) say(`プロジェクトを保存しました：${name}`);
-  } catch (e) { say(`保存できませんでした：${e.message}`, true); }
+    const name = await savePackage('expert', media, data, first?.name, (p) => say(`素材をまとめて保存中… ${Math.round(p * 100)}%`));
+    say(name ? `プロジェクトを素材ごと保存しました：${name}` : '');
+  } catch (e) {
+    say(`保存できませんでした：${e.message}`, true);
+  } finally {
+    st.busy = false;
+    render();
+  }
 }
 
 /** プロジェクトファイルを開く。シンプルで作ったものは、シンプルに切り替えて開く。 */
@@ -1589,7 +1605,8 @@ async function applyProject(p, media) {
   render();
   const errors = [];
   try {
-    // 今の素材を片付ける
+    // 今の素材を片付ける（先にクリップを空にして、読み込み中に古いクリップを描かないようにする）
+    st.clips = []; st.markers = []; st.sel = null; st.selMk = null;
     for (const a of st.assets) {
       for (const el of a.els ?? []) { el.pause(); el._gain?.disconnect(); el.removeAttribute('src'); el.load(); }
       a.input?.dispose();

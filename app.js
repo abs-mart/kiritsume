@@ -1,7 +1,7 @@
 import { openMedia, exportCut, resolveClips, nearestKey, UserError } from './engine.js';
 import { BufferTarget, StreamTarget } from './vendor/mediabunny.min.mjs';
 import { saveScreenshot } from './screenshot.js';
-import { isProjectFile, own, readProject, relink, saveXml, ProjectError } from './project.js';
+import { isProjectFile, own, readProject, relink, saveXml, savePackage, askSaveKind, ProjectError } from './project.js';
 import { makePeaks, drawPeaks } from './peaks.js';
 
 const $ = (id) => document.getElementById(id);
@@ -662,10 +662,27 @@ async function saveProject() {
   if (st.busy || !st.file) return;
   video.pause();
   const data = { clips: st.clips, gain: st.gain, mute: st.mute, mode: st.mode };
+  const media = [{ id: 'v1', file: st.file, kind: 'video', duration: st.media.duration }];
+  const kind = await askSaveKind(media);
+  if (!kind) return;
+  if (kind === 'xml') {
+    try {
+      const name = await saveXml('simple', media, data, st.file.name);
+      if (name) say(`プロジェクトを保存しました：${name}`);
+    } catch (e) { say(`保存できませんでした：${e.message}`, true); }
+    return;
+  }
+  st.busy = true;
+  render();
   try {
-    const name = await saveXml('simple', [{ id: 'v1', file: st.file, kind: 'video', duration: st.media.duration }], data, st.file.name);
-    if (name) say(`プロジェクトを保存しました：${name}`);
-  } catch (e) { say(`保存できませんでした：${e.message}`, true); }
+    const name = await savePackage('simple', media, data, st.file.name, (p) => say(`動画をまとめて保存中… ${Math.round(p * 100)}%`));
+    say(name ? `プロジェクトを動画ごと保存しました：${name}` : '');
+  } catch (e) {
+    say(`保存できませんでした：${e.message}`, true);
+  } finally {
+    st.busy = false;
+    render();
+  }
 }
 /** プロジェクトファイルを開く。エキスパートで作ったものは、エキスパートに切り替えて開く。 */
 async function openProjectFile(file) {
