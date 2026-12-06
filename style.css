@@ -98,3 +98,23 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
 #outInfo { color: var(--sub); font-size: 13px; }
 #msg { min-height: 1.6em; color: var(--sel); }
 #msg.err { color: #ff8a8a; }
+
+/* プロジェクトの保存・開く（マウスで使うパソコンだけ。スマホ・タブレットでは出さない） */
+.projBtns { display: flex; align-items: center; gap: 6px; color: var(--sub); font-size: 13px; white-space: nowrap; flex: none; }
+.projBtns button { padding: 3px 10px; font-size: 13px; }
+@media (pointer: coarse), (pointer: none) { .projBtns { display: none !important; } }
+.projDlg { width: min(560px, 92vw); background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
+.projDlg::backdrop { background: #0008; }
+.projDlg h2 { font-size: 16px; margin: 0 0 6px; }
+.projDlg .row { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.projDlg .spacer { flex: 1; }
+.projDlg .note { color: var(--sub); font-size: 13px; margin: 4px 0; }
+.projDlg .warn { color: var(--sel); }
+.projList { list-style: none; margin: 10px 0 0; padding: 0; max-height: 40vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.projList li { display: grid; grid-template-columns: 1.4em 1fr auto; gap: 8px; align-items: baseline; padding: 6px 10px; font-size: 13px; border-top: 1px solid var(--line); }
+.projList li:first-child { border-top: 0; }
+.projList .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.projList .sz { color: var(--sub); font-size: 12px; }
+.projList .found .mark { color: #3fbf6f; }
+.projList .diff .mark, .projList .diff .sz { color: var(--sel); }
+.projList .missing .mark { color: var(--sub); }

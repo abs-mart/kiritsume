@@ -22,8 +22,9 @@
     return frames[m];
   }
 
-  async function switchTo(m) {
-    if (!PAGES[m] || m === cur) return;
+  async function switchTo(m, { handoff = true } = {}) {
+    if (!PAGES[m]) return;
+    if (m === cur) { await frames[m].ready; return; }
     const from = cur, to = frame(m);
     cur = m;
     api(from)?.pause();
@@ -35,10 +36,15 @@
     to.el.contentWindow.focus();
     const src = api(from), dst = api(m);
     const files = src ? src.files() : [];
-    if (dst && files.length && dst.isEmpty()) dst.load(files);
+    if (handoff && dst && files.length && dst.isEmpty()) dst.load(files);
+  }
+  /** 開いたプロジェクトが別のモードのものだったとき：そのモードに切り替えて、そちらで開く */
+  async function openProject(m, file) {
+    await switchTo(m, { handoff: false });
+    api(m)?.openProject(file);
   }
 
-  window.kiritsume = { switchTo };
+  window.kiritsume = { switchTo, openProject };
   switchTo(location.hash === '#expert' ? 'expert' : 'simple');
   addEventListener('hashchange', () => switchTo(location.hash === '#expert' ? 'expert' : 'simple'));
 })();

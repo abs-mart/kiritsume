@@ -2,6 +2,7 @@
 import { BufferTarget, StreamTarget } from './vendor/mediabunny.min.mjs';
 import { openAsset, exportProject, UserError } from './expert-engine.js';
 import { saveScreenshot } from './screenshot.js';
+import { isProjectFile, own, readProject, relink, saveXml, ProjectError } from './project.js';
 import { makePeaks, drawPeaks } from './peaks.js';
 import {
   TR, LOOKS, MOTION_KEYS, MOTION_DEF, MASTER_DEF, motionAt, hasColor, trLen, endLen, packV, buildV, compose, gainAt, clipGain, masterChain,
@@ -116,6 +117,29 @@ function loadEl(a) {
   });
 }
 
+/** 素材を1つ開く（再生用の要素まで用意する）。失敗したら投げる。 */
+async function loadAsset(f, id) {
+  let a = null;
+  try {
+    a = await openAsset(f);
+    a.id = id;
+    a.url = URL.createObjectURL(f);
+    a.thumbs = [];
+    if (a.kind !== 'image') await loadEl(a);
+    return a;
+  } catch (e) {
+    a?.input?.dispose();
+    if (a?.url) URL.revokeObjectURL(a.url);
+    throw e;
+  }
+}
+/** 素材の一覧に出す縮小画像と、波形を作る（裏で少しずつ） */
+function makeLooks(a) {
+  if (a.kind === 'video') { makeThumbs(a); makeVideoPeaks(a); }
+  else if (a.kind === 'image') makeImageThumb(a);
+  else makeAudioPeaks(a);
+}
+
 async function addFiles(files) {
   if (st.busy || !files.length) return;
   const added = [], errors = [];
@@ -128,14 +152,8 @@ async function addFiles(files) {
     say(`読み込み中… ${f.name}`);
     let a = null;
     try {
-      a = await openAsset(f);
-      a.id = 'a' + uid++;
-      a.url = URL.createObjectURL(f);
-      a.thumbs = [];
-      if (a.kind !== 'image') await loadEl(a);
+      a = await loadAsset(f, 'a' + uid++);
     } catch (e) {
-      a?.input?.dispose();
-      if (a?.url) URL.revokeObjectURL(a.url);
       errors.push(e instanceof UserError ? e.message : `${f.name}：読み込めませんでした（${e.message}）`);
       continue;
     }
@@ -149,9 +167,7 @@ async function addFiles(files) {
     }
     addClip(a);
     added.push(a.name);
-    if (a.kind === 'video') { makeThumbs(a); makeVideoPeaks(a); }
-    else if (a.kind === 'image') makeImageThumb(a);
-    else makeAudioPeaks(a);
+    makeLooks(a);
   }
   if (st.assets.length || st.clips.length) { $('drop').hidden = true; $('editor').hidden = false; }
   sizePreview();
@@ -592,6 +608,8 @@ function render() {
   $('ratio').value = st.proj.ratio;
   $('ratio').disabled = st.busy;
   $('fpsBox').hidden = $('ratioBox').hidden;
+  $('btnProjSave').disabled = st.busy || !(st.assets.length || st.clips.length);
+  $('btnProjOpen').disabled = st.busy;
   $('fpsSel').value = st.proj.fpsMode;
   $('fpsSel').disabled = st.busy;
   pv.classList.toggle('grab', !st.busy && clip(st.sel)?.track === 'v');
@@ -1445,7 +1463,10 @@ addEventListener('dragleave', () => $('drop').classList.remove('over'));
 addEventListener('drop', (e) => {
   e.preventDefault();
   $('drop').classList.remove('over');
-  addFiles([...e.dataTransfer.files]);
+  if (document.querySelector('dialog[open]')) return; // 素材を選び直す画面の外に落としたときは何もしない
+  const files = [...e.dataTransfer.files];
+  const proj = files.find(isProjectFile);
+  if (proj) openProjectFile(proj); else addFiles(files);
 });
 
 $('btnPlay').onclick = togglePlay;
@@ -1528,8 +1549,99 @@ st.hist.push({ label: 'はじめ', data: snapshot() });
 st.hi = 0;
 
 // 入れ物（index.html・shell.js）から呼ぶ。モードを切り替えるときに動画を受け渡す。
+// ---------- プロジェクトの保存と読み込み ----------
+const hasWork = () => st.assets.length > 0 || st.clips.length > 0;
+async function saveProject() {
+  if (st.busy || !hasWork()) return;
+  pause();
+  const p = st.proj;
+  const data = {
+    proj: { srcW: p.srcW, srcH: p.srcH, srcFps: p.srcFps, ratio: p.ratio, fpsMode: p.fpsMode, set: p.set },
+    clips: st.clips, markers: st.markers, master: st.master,
+  };
+  const media = st.assets.map((a) => ({ id: a.id, file: a.file, kind: a.kind, duration: a.duration }));
+  const first = st.assets.find((a) => a.kind === 'video') ?? st.assets[0];
+  try {
+    const name = await saveXml('expert', media, data, first?.name);
+    if (name) say(`プロジェクトを保存しました：${name}`);
+  } catch (e) { say(`保存できませんでした：${e.message}`, true); }
+}
+
+/** プロジェクトファイルを開く。シンプルで作ったものは、シンプルに切り替えて開く。 */
+async function openProjectFile(file) {
+  if (st.busy) return;
+  let p;
+  try { p = await readProject(file); } catch (e) { say(e instanceof ProjectError ? e.message : `開けませんでした：${e.message}`, true); return; }
+  if (p.mode !== 'expert') {
+    const shell = window.parent !== window ? window.parent.kiritsume : null;
+    if (shell?.openProject) { shell.openProject(p.mode, file); return; }
+    say('シンプルモードで保存されたプロジェクトです。シンプルモードで開いてください', true);
+    return;
+  }
+  pause();
+  const media = await relink(p, { replacing: hasWork() });
+  if (!media) return;
+  await applyProject(p, media);
+}
+
+async function applyProject(p, media) {
+  st.busy = true;
+  render();
+  const errors = [];
+  try {
+    // 今の素材を片付ける
+    for (const a of st.assets) {
+      for (const el of a.els ?? []) { el.pause(); el._gain?.disconnect(); el.removeAttribute('src'); el.load(); }
+      a.input?.dispose();
+      if (a.url) URL.revokeObjectURL(a.url);
+    }
+    st.assets = [];
+    const ok = new Set();
+    for (const m of media) {
+      if (!m.file) continue;
+      say(`読み込み中… ${m.name}`);
+      try {
+        st.assets.push(await loadAsset(m.file, m.id));
+        ok.add(m.id);
+      } catch (e) {
+        errors.push(e instanceof UserError ? e.message : `${m.name}：読み込めませんでした（${e.message}）`);
+      }
+    }
+    const d = p.data ?? {};
+    const dropped = (d.clips ?? []).filter((c) => c.asset && !ok.has(c.asset)).length;
+    st.clips = (d.clips ?? []).filter((c) => !c.asset || ok.has(c.asset));
+    st.markers = d.markers ?? [];
+    st.master = { ...structuredClone(MASTER_DEF), ...(d.master ?? {}) };
+    applyMaster();
+    st.proj = { ...st.proj, ratio: 'src', fpsMode: 'src', set: false, ...(d.proj ?? {}) };
+    applyRatio();
+    applyFps();
+    if (dropped) pack(); // 外した素材のぶん、映像を詰める
+    // 新しく作る id が、開いたものとぶつからないようにする
+    const nums = [...st.assets, ...st.clips, ...st.markers].map((o) => Number(String(o.id).slice(1))).filter(Number.isFinite);
+    uid = Math.max(uid, ...nums, 0) + 1;
+    st.sel = null; st.selMk = null; st.t = 0;
+    st.hist = [{ label: `開く：${p.name}`, data: snapshot() }];
+    st.hi = 0;
+    for (const a of st.assets) makeLooks(a);
+    $('drop').hidden = hasWork();
+    $('editor').hidden = !hasWork();
+    sizePreview();
+    if (dropped) errors.unshift(`見つからない素材を使っていたクリップ ${dropped}個を外しました`);
+  } finally {
+    st.busy = false;
+  }
+  render();
+  fitAll();
+  say(errors.length ? errors.join('　／　') : `プロジェクトを開きました：${p.name}`, errors.length > 0);
+}
+$('btnProjSave').onclick = saveProject;
+$('btnProjOpen').onclick = () => $('projFile').click();
+$('projFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openProjectFile(f); };
+
 window.kiritsume = {
   isEmpty: () => !st.assets.length && !st.clips.length && !st.busy,
+  openProject: (file) => openProjectFile(own(file)),
   files: () => st.assets.filter((a) => a.kind === 'video').map((a) => a.file),
   // 別の枠から来たファイルはこの枠の File として扱われないので包み直す（中身はコピーしない）
   load: (files) => addFiles(files.map((f) => new File([f], f.name, { type: f.type, lastModified: f.lastModified }))),
