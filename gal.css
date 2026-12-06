@@ -27,7 +27,7 @@ html.gal body {
 html.gal header { background: linear-gradient(90deg, #ff8cc6, #ffb0d9); border-bottom: 0; color: #fff; }
 html.gal h1 { font-size: 20px; text-shadow: 0 2px 0 #e0559a; }
 html.gal h1::after { content: " ♡"; }
-html.gal #fileInfo, html.gal #ratioBox { color: #fff; }
+html.gal #fileInfo, html.gal #ratioBox, html.gal #fpsBox { color: #fff; }
 html.gal .modeSwitch { border-color: #fff; border-radius: 999px; }
 html.gal .modeSwitch a { color: #fff; }
 html.gal .modeSwitch a.on { background: #fff; color: #ff4fa3; }
@@ -72,7 +72,7 @@ html.gal .asset:hover, html.gal #hist li:hover { background: #fff0f7; }
 html.gal #hist li.cur { background: #ffd6ea; color: var(--text); }
 html.gal #hist li.redo { color: #c9a0b6; }
 html.gal #textInput, html.gal #inspector select { background: #fff; }
-html.gal #ratio { background: #fff; color: var(--text); border-color: #fff; }
+html.gal #ratio, html.gal #fpsSel { background: #fff; color: var(--text); border-color: #fff; }
 html.gal .tabs button { border-radius: 999px; }
 html.gal .tabs button.on { background: #ffe6f2; color: var(--text); border-color: #ff4fa3; }
 html.gal #tlWrap { border-radius: 14px; }

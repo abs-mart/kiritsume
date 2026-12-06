@@ -123,6 +123,8 @@ button.toggle.on { border-color: var(--sel); color: var(--sel); }
 .trMark.black { background: linear-gradient(to right, #0000, #000 50%, #0000); }
 .trMark.white { background: linear-gradient(to right, #fff0, #fff 50%, #fff0); }
 
-#ratioBox { display: flex; align-items: center; gap: 6px; color: var(--sub); font-size: 13px; white-space: nowrap; }
-#ratioBox[hidden] { display: none; }
-#ratio { font: inherit; color: var(--text); background: #15171c; border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
+#ratioBox, #fpsBox { display: flex; align-items: center; gap: 6px; color: var(--sub); font-size: 13px; white-space: nowrap; }
+#ratioBox[hidden], #fpsBox[hidden] { display: none; }
+#pv.grab { cursor: grab; touch-action: none; }
+#pv.grab.dragging { cursor: grabbing; }
+#ratio, #fpsSel { font: inherit; color: var(--text); background: #15171c; border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }

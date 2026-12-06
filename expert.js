@@ -32,7 +32,7 @@ const st = {
   t: 0, playing: false,
   pps: 40, snap: true,  // pps＝1秒あたりの横幅（px）
   hist: [], hi: -1,
-  proj: { w: 1920, h: 1080, srcW: 1920, srcH: 1080, ratio: 'src', fps: 30, set: false }, // srcW・srcH＝最初に入れた動画の大きさ
+  proj: { w: 1920, h: 1080, srcW: 1920, srcH: 1080, ratio: 'src', fps: 30, srcFps: 30, fpsMode: 'src', set: false }, // srcW・srcH・srcFps＝最初に入れた動画の大きさとコマ数。fpsMode＝'src' か選んだコマ数
   busy: false, abort: null,
 };
 window.__ex = st;
@@ -72,7 +72,7 @@ function place(c, want) {
 function setT(t) { st.t = clamp(t, 0, total()); }
 
 // ---------- 履歴 ----------
-const snapshot = () => JSON.stringify({ clips: st.clips, markers: st.markers, master: st.master, ratio: st.proj.ratio });
+const snapshot = () => JSON.stringify({ clips: st.clips, markers: st.markers, master: st.master, ratio: st.proj.ratio, fps: st.proj.fpsMode });
 function commit(label) {
   st.hist.length = st.hi + 1;
   st.hist.push({ label, data: snapshot() });
@@ -89,6 +89,7 @@ function goHist(i) {
   st.master = d.master ?? structuredClone(MASTER_DEF);
   applyMaster();
   if ((d.ratio ?? 'src') !== st.proj.ratio) { st.proj.ratio = d.ratio ?? 'src'; applyRatio(); }
+  if ((d.fps ?? 'src') !== st.proj.fpsMode) { st.proj.fpsMode = d.fps ?? 'src'; applyFps(); } // クリップは記録の位置のまま
   st.hi = i;
   if (!clip(st.sel)) st.sel = null;
   if (!st.markers.some((m) => m.id === st.selMk)) st.selMk = null;
@@ -141,10 +142,10 @@ async function addFiles(files) {
     st.assets.push(a);
     if (a.kind === 'video' && !st.proj.set) {
       // 書き出す画面の大きさとコマ数は、最初に入れた動画に合わせる
-      st.proj = { ...st.proj, srcW: a.w, srcH: a.h, fps: clamp(Math.round(a.fps), 10, 60), set: true };
+      st.proj = { ...st.proj, srcW: a.w, srcH: a.h, srcFps: clamp(Math.round(a.fps), 10, 60), set: true };
       applyRatio();
-      for (const c of st.clips) { c.start = q(c.start); c.dur = Math.max(MIN, q(c.dur)); }
-      pack();
+      applyFps();
+      snapToFrames();
     }
     addClip(a);
     added.push(a.name);
@@ -188,6 +189,18 @@ function applyRatio() {
     else { p.w = even(short); p.h = even((short * r[1]) / r[0]); }
   }
   sizePreview();
+}
+// 1秒あたりのコマ数。「元の動画に合わせる」なら最初に入れた動画のコマ数
+function applyFps() {
+  const p = st.proj;
+  p.fps = p.fpsMode === 'src' ? p.srcFps : +p.fpsMode;
+}
+/** クリップとマーカーの位置を、今のコマ数の区切りに合わせ直す。 */
+function snapToFrames() {
+  for (const c of st.clips) { c.start = q(c.start); c.dur = Math.max(MIN, q(c.dur)); }
+  for (const m of st.markers) m.t = q(m.t);
+  pack();
+  setT(q(st.t));
 }
 function sizePreview() {
   const s = Math.min(1, 1280 / st.proj.w);
@@ -578,6 +591,10 @@ function render() {
   $('ratioBox').hidden = !(st.assets.length || st.clips.length);
   $('ratio').value = st.proj.ratio;
   $('ratio').disabled = st.busy;
+  $('fpsBox').hidden = $('ratioBox').hidden;
+  $('fpsSel').value = st.proj.fpsMode;
+  $('fpsSel').disabled = st.busy;
+  pv.classList.toggle('grab', !st.busy && clip(st.sel)?.track === 'v');
   if (!st.busy) $('outInfo').textContent = st.clips.length ? `書き出し後の長さ ${fmt(T)}` : 'タイムラインが空です';
   $('hint').textContent = st.selMk ? 'マーカーを選択中：ドラッグで移動、「削除」で消せます。'
     : c ? `選択中：${nameOf(c)}（${fmt(c.dur)}）　端をドラッグで長さ、真ん中をドラッグで${c.track === 'v' ? '並べ替え' : '移動'}。`
@@ -992,6 +1009,96 @@ const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
     commit('動きを元に戻す');
   };
 }
+// ---------- プレビューで直接動かす ----------
+// 選んだ映像クリップを、プレビューのドラッグで位置、ホイール（スマホは2本指）で拡大縮小する。値は「動き」のつまみと同じ
+const SCALE_MIN = 10, SCALE_MAX = 400;
+/** 動かす相手：選んだ映像クリップ。再生位置がその上にないときは null（見えていない絵は動かさない） */
+function pvTarget(quiet) {
+  const c = clip(st.sel);
+  if (!c || c.track !== 'v' || st.busy) return null;
+  if (!covers(c, st.t) && Math.abs(st.t - c.start - c.dur) > 1e-6) {
+    if (!quiet) say('再生位置を、選んだクリップの上に置いてください', true);
+    return null;
+  }
+  return c;
+}
+function setXY(c, x, y) {
+  setMotion(c, 'x', Math.round(clamp(x, -100, 100)));
+  setMotion(c, 'y', Math.round(clamp(y, -100, 100)));
+}
+const setScale = (c, s) => setMotion(c, 'scale', Math.round(clamp(s, SCALE_MIN, SCALE_MAX)));
+function afterMove(c) { if (st.tab === 'motion') renderMotion(c); }
+{
+  const pts = new Map(); // 押している指（またはマウス）
+  let base = null;       // 押し始めの値 { x, y, scale, cx, cy, dist }
+  let moved = false;
+  const now = (c) => motionAt(c, relT(c));
+  const center = () => { const p = [...pts.values()]; return [p.reduce((s, o) => s + o.x, 0) / p.length, p.reduce((s, o) => s + o.y, 0) / p.length]; };
+  const spread = () => { const p = [...pts.values()]; return p.length < 2 ? 0 : Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y); };
+  const start = (c) => {
+    const m = now(c), [cx, cy] = center();
+    base = { x: m.x, y: m.y, scale: m.scale, cx, cy, dist: spread() };
+  };
+  pv.addEventListener('pointerdown', (e) => {
+    const c = pvTarget(false);
+    if (!c) return;
+    e.preventDefault();
+    pause();
+    pv.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    pv.classList.add('dragging');
+    start(c); // 指が増えたら、そこから測り直す
+  });
+  pv.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId) || !base) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const c = pvTarget(true);
+    if (!c) return;
+    const r = pv.getBoundingClientRect(), [cx, cy] = center();
+    setXY(c, base.x + ((cx - base.cx) / r.width) * 100, base.y + ((cy - base.cy) / r.height) * 100);
+    if (base.dist > 0 && pts.size >= 2) setScale(c, base.scale * (spread() / base.dist));
+    moved = true;
+    afterMove(c);
+  });
+  const end = (e) => {
+    if (!pts.delete(e.pointerId)) return;
+    const c = pvTarget(true);
+    if (pts.size && c) { start(c); return; } // まだ指が残っている
+    pv.classList.remove('dragging');
+    base = null;
+    if (moved && c) commit('動き：プレビューで動かす');
+    moved = false;
+  };
+  pv.addEventListener('pointerup', end);
+  pv.addEventListener('pointercancel', end);
+  let wheelTimer = 0;
+  pv.addEventListener('wheel', (e) => {
+    const c = pvTarget(true);
+    if (!c) return;
+    e.preventDefault();
+    pause();
+    setScale(c, now(c).scale * Math.exp(-e.deltaY * 0.002));
+    afterMove(c);
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(() => { if (clip(c.id)) commit('動き：プレビューで拡大縮小'); }, 400);
+  }, { passive: false });
+}
+/** 選んだクリップを、位置を真ん中にして、全体が見える大きさ（fill＝余白が消える大きさ）にする。 */
+function fitClip(fill) {
+  const c = pvTarget(false);
+  if (!c) return;
+  pause();
+  const a = A(c.asset), W = st.proj.w, H = st.proj.h;
+  const s = Math.min(W / a.w, H / a.h);
+  const cover = Math.max(W / (a.w * s), H / (a.h * s));
+  setXY(c, 0, 0);
+  setMotion(c, 'scale', fill ? Math.min(SCALE_MAX, Math.ceil(cover * 100 - 1e-6)) : 100);
+  say('');
+  commit(fill ? '動き：画面を埋める' : '動き：全体を入れる');
+}
+$('btnFitIn').onclick = () => fitClip(false);
+$('btnFitFill').onclick = () => fitClip(true);
+
 let motionShownAt = null;
 function renderMotion(c) {
   syncMotionSliders(c);
@@ -1005,6 +1112,7 @@ function renderMotion(c) {
   $('btnKfPrev').disabled = $('btnKfNext').disabled = $('btnKfClear').disabled = st.busy || !n;
   $('kfInfo').textContent = n ? `キーフレーム ${n}個。つまみを動かすと、再生位置に打たれます。` : 'キーフレームを打つと、時間とともに動かせます。';
   $('btnMotionReset').disabled = st.busy || (!c.xf && !c.kf);
+  $('btnFitIn').disabled = $('btnFitFill').disabled = st.busy;
   const isVideo = A(c.asset).kind === 'video';
   $('speedRow').hidden = !isVideo;
   $('speed').value = String(spd(c));
@@ -1360,6 +1468,14 @@ $('ratio').onchange = (e) => {
   st.proj.ratio = e.target.value;
   applyRatio();
   commit(`比率：${e.target.selectedOptions[0].textContent}`);
+};
+$('fpsSel').onchange = (e) => {
+  if (st.busy) { e.target.value = st.proj.fpsMode; return; }
+  pause();
+  st.proj.fpsMode = e.target.value;
+  applyFps();
+  snapToFrames();
+  commit(`コマ数：${e.target.value === 'src' ? `元の動画に合わせる（${st.proj.fps}）` : e.target.value}`);
 };
 $('btnStart').onclick = () => goEdge(false);
 $('btnEnd').onclick = () => goEdge(true);

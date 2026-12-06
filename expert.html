@@ -24,6 +24,16 @@
       <option value="4:5">4:5（インスタ）</option>
     </select>
   </label>
+  <label id="fpsBox" hidden>コマ数
+    <select id="fpsSel" title="書き出す動画の1秒あたりのコマ数。クリップの位置はこのコマの区切りに合わせ直します">
+      <option value="src">元の動画に合わせる</option>
+      <option value="24">24</option>
+      <option value="25">25</option>
+      <option value="30">30</option>
+      <option value="50">50</option>
+      <option value="60">60</option>
+    </select>
+  </label>
 </header>
 
 <main>
@@ -97,6 +107,11 @@
         </div>
         <div id="motionBody" hidden>
           <div id="motionRows" class="sliders"></div>
+          <div class="row">
+            <button id="btnFitIn" title="位置を真ん中に戻し、拡大を100%にする（全体が見える）">全体を入れる</button>
+            <button id="btnFitFill" title="位置を真ん中に戻し、黒い余白が消えるまで拡大する">画面を埋める</button>
+            <span class="note">プレビューをドラッグで位置、ホイール（スマホは2本指）で拡大縮小</span>
+          </div>
           <div class="row">
             <button id="btnKf" class="toggle">◆ ここにキーフレームを打つ</button>
             <button id="btnKfPrev" title="前のキーフレームへ">◀ ◆</button>
