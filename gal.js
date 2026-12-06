@@ -81,7 +81,7 @@
       watcher.disconnect();
       walk(document.body, restore);
     }
-    btn.textContent = on ? 'ギャルモードから戻る' : 'ギャルモードにして';
+    btn.textContent = on ? 'ギャルモードから戻る' : 'ギャルモード';
     btn.setAttribute('aria-pressed', String(on));
     btn.title = on ? 'ふつうの見た目にもどす' : 'かわいい見た目と言葉にする';
   };
