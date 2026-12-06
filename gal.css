@@ -1,0 +1,83 @@
+/* ギャルモード（ピンク×キラキラ）。html に .gal が付いたときだけ効く。切り替えは gal.js */
+
+/* スイッチ（ふだんの見た目のとき） */
+#galToggle { flex: none; border-radius: 999px; padding: 4px 14px; font-size: 13px; font-weight: 700; }
+/* スマホ幅：上の帯に入りきらないときは2段に折り返す（スイッチが画面の外に出ないように） */
+@media (max-width: 600px) {
+  header { flex-wrap: wrap; row-gap: 8px; }
+  header h1 { white-space: nowrap; }
+}
+
+html.gal {
+  --bg: #fff4f9; --panel: #ffffff; --line: #ffc2dc; --text: #4a2238; --sub: #b0668b;
+  --accent: #ff4fa3; --cut: #ff4f7a; --sel: #ffb800;
+  color-scheme: light;
+}
+html.gal body {
+  min-height: 100vh;
+  font-family: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  background:
+    radial-gradient(circle at 10% 0%, #ffe0f0 0, transparent 40%),
+    radial-gradient(circle at 90% 100%, #ffe9c7 0, transparent 40%),
+    #fff4f9;
+  background-attachment: fixed;
+}
+
+/* 上の帯 */
+html.gal header { background: linear-gradient(90deg, #ff8cc6, #ffb0d9); border-bottom: 0; color: #fff; }
+html.gal h1 { font-size: 20px; text-shadow: 0 2px 0 #e0559a; }
+html.gal h1::after { content: " ♡"; }
+html.gal #fileInfo, html.gal #ratioBox { color: #fff; }
+html.gal .modeSwitch { border-color: #fff; border-radius: 999px; }
+html.gal .modeSwitch a { color: #fff; }
+html.gal .modeSwitch a.on { background: #fff; color: #ff4fa3; }
+html.gal #galToggle { background: #fff; border-color: #fff; color: #ff4fa3; box-shadow: 0 2px 0 #e0559a; }
+html.gal #galToggle:hover { background: #fff0f7; }
+html.gal header button.ghost { color: #fff; border-color: #ffffffaa; }
+html.gal header button.ghost:hover:not(:disabled) { background: #ffffff33; }
+
+/* ボタン */
+html.gal button { border-radius: 999px; background: #fff; border-color: #ffc2dc; color: #7a2f57; }
+html.gal button:hover:not(:disabled) { background: #fff0f7; }
+html.gal button.primary { background: linear-gradient(180deg, #ff7bbd, #ff4fa3); border-color: #ff4fa3; color: #fff; box-shadow: 0 3px 0 #d63a86; }
+html.gal button.primary:hover:not(:disabled) { background: linear-gradient(180deg, #ff8fc8, #ff62ad); }
+html.gal button.danger { background: #fff0f4; color: #ff4f7a; border-color: #ff4f7a; }
+html.gal button.ghost { background: none; color: var(--sub); }
+html.gal button.toggle.on { border-color: #ff4fa3; color: #ff4fa3; background: #ffe6f2; }
+html.gal input[type=range], html.gal input[type=radio], html.gal input[type=checkbox], html.gal progress { accent-color: #ff4fa3; }
+
+/* 入れる前の枠・動画・まわりの箱 */
+html.gal #drop { border-color: #ff9cc9; background: #ffffffaa; border-radius: 24px; }
+html.gal #drop.over { border-color: #ff4fa3; background: #ffe6f2; }
+html.gal #stage { border-radius: 18px; box-shadow: 0 6px 24px #ff7bbd44; }
+html.gal .panel { border-radius: 18px; box-shadow: 0 4px 16px #ff9cc933; }
+html.gal #msg { color: #e0559a; }
+
+/* シンプル：タイムラインと並んだ部分 */
+html.gal #timeline { background: #ffe6f2; border-radius: 14px; }
+html.gal #clipList .clip { background: #fff; border-color: #ffc2dc; border-radius: 999px; }
+html.gal #clipList .clip.cur { background: #ffe6f2; border-color: #ff4fa3; }
+html.gal #clipList .clip b { color: #ff4fa3; }
+
+/* シンプル：右の飾り（横幅に余裕があるときだけ） */
+@media (min-width: 1260px) {
+  html.gal body:not(.expert) main::before {
+    content: "✦ ♡ ✧ ✦ ♡ ✧"; position: fixed; right: 24px; top: 80px;
+    color: #ffb0d9; font-size: 24px; letter-spacing: 6px; writing-mode: vertical-rl; pointer-events: none;
+  }
+}
+
+/* エキスパート */
+html.gal .asset:hover, html.gal #hist li:hover { background: #fff0f7; }
+html.gal #hist li.cur { background: #ffd6ea; color: var(--text); }
+html.gal #hist li.redo { color: #c9a0b6; }
+html.gal #textInput, html.gal #inspector select { background: #fff; }
+html.gal #ratio { background: #fff; color: var(--text); border-color: #fff; }
+html.gal .tabs button { border-radius: 999px; }
+html.gal .tabs button.on { background: #ffe6f2; color: var(--text); border-color: #ff4fa3; }
+html.gal #tlWrap { border-radius: 14px; }
+html.gal body.expert .clip { border-color: #ff8cc6; background: #ffd6ea; }
+html.gal body.expert .clip.a { border-color: #6cc29d; background: #dcf4e8; }
+html.gal body.expert .track.txt .clip { border-color: #e3b84a; background: #fff1c9; }
+html.gal body.expert #trackS .clip { border-color: #b99be0; background: #efe6ff; }
+html.gal body.expert .clip.sel { border-color: var(--sel); }
