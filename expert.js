@@ -1644,7 +1644,7 @@ async function applyProject(p, media) {
     $('drop').hidden = hasWork();
     $('editor').hidden = !hasWork();
     sizePreview();
-    if (dropped) errors.unshift(`見つからない素材を使っていたクリップ ${dropped}個を外しました`);
+    if (dropped) errors.push(`使えない素材のクリップ ${dropped}個を外しました`);
   } finally {
     st.busy = false;
   }
