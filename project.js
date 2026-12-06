@@ -138,6 +138,7 @@ export async function saveXml(mode, media, data, name) {
 }
 
 // ---------- 素材を選び直す ----------
+const bytes = (n) => (n == null ? '' : `${n.toLocaleString()}バイト`);
 const sizeText = (n) => (n == null ? '' : n >= 1e9 ? `${(n / 1e9).toFixed(2)}GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1e3))}KB`);
 
 /**
@@ -181,7 +182,8 @@ export function relink(p, { replacing } = {}) {
         name.textContent = m.name;
         const info = document.createElement('span');
         info.className = 'sz';
-        info.textContent = m.file ? (m.diff ? `大きさが違います（${sizeText(m.file.size)}／保存時 ${sizeText(m.size)}）` : sizeText(m.size)) : `未選択　${sizeText(m.size)}`;
+        const [now, then] = sizeText(m.file?.size) === sizeText(m.size) ? [m.file?.size, m.size].map(bytes) : [sizeText(m.file?.size), sizeText(m.size)];
+        info.textContent = m.file ? (m.diff ? `大きさが違います（${now}／保存時 ${then}）` : sizeText(m.size)) : `未選択　${sizeText(m.size)}`;
         li.append(mark, name, info);
         list.append(li);
       }

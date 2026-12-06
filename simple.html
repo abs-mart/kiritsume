@@ -14,6 +14,11 @@
   <h1>キリツメ</h1>
   <nav class="modeSwitch"><a href="index.html" target="_top" data-mode="simple" class="on">シンプル</a><a href="index.html#expert" target="_top" data-mode="expert">エキスパート</a></nav>
   <span id="fileInfo"></span>
+  <span class="projBtns">プロジェクト
+    <button id="btnProjOpen" class="ghost" title="保存したプロジェクト（.kiritsume.xml）を開く">開く</button>
+    <button id="btnProjSave" class="ghost" title="今の編集をプロジェクトとして保存" disabled>保存</button>
+    <input id="projFile" type="file" accept=".xml,application/xml" hidden>
+  </span>
   <button id="btnOpen" class="ghost" hidden>別の動画を開く</button>
 </header>
 

@@ -1,6 +1,7 @@
 import { openMedia, exportCut, resolveClips, nearestKey, UserError } from './engine.js';
 import { BufferTarget, StreamTarget } from './vendor/mediabunny.min.mjs';
 import { saveScreenshot } from './screenshot.js';
+import { isProjectFile, own, readProject, relink, saveXml, ProjectError } from './project.js';
 import { makePeaks, drawPeaks } from './peaks.js';
 
 const $ = (id) => document.getElementById(id);
@@ -314,6 +315,8 @@ function render() {
   $('btnCut').disabled = st.busy;
   $('btnDel').disabled = pi < 0 || !many || st.busy;
   $('btnUndo').disabled = !st.history.length || st.busy;
+  $('btnProjSave').disabled = st.busy || !st.file;
+  $('btnProjOpen').disabled = st.busy;
 
   if (!st.busy) $('outInfo').textContent = `書き出し後の長さ ${fmt(st.total)}`;
 
@@ -595,8 +598,10 @@ addEventListener('dragleave', () => $('drop').classList.remove('over'));
 addEventListener('drop', (e) => {
   e.preventDefault();
   $('drop').classList.remove('over');
-  const f = e.dataTransfer.files[0];
-  if (f) loadFile(f);
+  if (document.querySelector('dialog[open]')) return; // 素材を選び直す画面の外に落としたときは何もしない
+  const files = [...e.dataTransfer.files];
+  const f = files.find(isProjectFile) ?? files[0];
+  if (f) (isProjectFile(f) ? openProjectFile(f) : loadFile(f));
 });
 
 $('btnPlay').onclick = togglePlay;
@@ -652,8 +657,56 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('resize', () => { if (st.media) { render(); queueStrip(); } });
 
+// ---------- プロジェクトの保存と読み込み ----------
+async function saveProject() {
+  if (st.busy || !st.file) return;
+  video.pause();
+  const data = { clips: st.clips, gain: st.gain, mute: st.mute, mode: st.mode };
+  try {
+    const name = await saveXml('simple', [{ id: 'v1', file: st.file, kind: 'video', duration: st.media.duration }], data, st.file.name);
+    if (name) say(`プロジェクトを保存しました：${name}`);
+  } catch (e) { say(`保存できませんでした：${e.message}`, true); }
+}
+/** プロジェクトファイルを開く。エキスパートで作ったものは、エキスパートに切り替えて開く。 */
+async function openProjectFile(file) {
+  if (st.busy) return;
+  let p;
+  try { p = await readProject(file); } catch (e) { say(e instanceof ProjectError ? e.message : `開けませんでした：${e.message}`, true); return; }
+  if (p.mode !== 'simple') {
+    const shell = window.parent !== window ? window.parent.kiritsume : null;
+    if (shell?.openProject) { shell.openProject(p.mode, file); return; }
+    say('エキスパートモードで保存されたプロジェクトです。エキスパートモードで開いてください', true);
+    return;
+  }
+  video.pause();
+  const media = await relink(p, { replacing: !!st.file });
+  const m = media?.find((x) => x.file);
+  if (!m) return;
+  await loadFile(m.file);
+  if (st.file !== m.file) return; // 読み込めなかった（理由は loadFile が出す）
+  const d = p.data ?? {}, med = st.media;
+  const clips = (d.clips ?? [])
+    .map((c) => ({ start: clamp(+c.start, med.start, med.duration), end: clamp(+c.end, med.start, med.duration) }))
+    .filter((c) => c.end - c.start > 1e-3);
+  if (clips.length) st.clips = clips;
+  st.gain = clamp(Number(d.gain ?? 1), 0, 2);
+  st.mute = !!d.mute;
+  st.mode = d.mode === 'lossless' ? 'lossless' : 'mp4';
+  st.history = [];
+  $('gain').value = Math.round(st.gain * 100);
+  $('mute').checked = st.mute;
+  for (const r of document.querySelectorAll('input[name=mode]')) r.checked = r.value === st.mode;
+  applyGain();
+  changed(0);
+  say(clips.length === (d.clips ?? []).length ? `プロジェクトを開きました：${p.name}` : `プロジェクトを開きました：${p.name}（動画の長さに合わない部分は外しました）`, clips.length !== (d.clips ?? []).length);
+}
+$('btnProjSave').onclick = saveProject;
+$('btnProjOpen').onclick = () => $('projFile').click();
+$('projFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openProjectFile(f); };
+
 // 入れ物（index.html・shell.js）から呼ぶ。モードを切り替えるときに動画を受け渡す。
 window.kiritsume = {
+  openProject: (file) => openProjectFile(own(file)),
   isEmpty: () => !st.file && !st.busy,
   files: () => (st.file ? [st.file] : []),
   load: (files) => {
