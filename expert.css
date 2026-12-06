@@ -28,6 +28,12 @@ body.expert #fileInfo { text-align: right; }
 #hist li.redo { color: #666c78; }
 
 body.expert #stage { align-items: center; height: 48vh; }
+/* 横に並べる幅では、再生の列が2段以上になったぶんプレビューを縮めて、下の列に重ならないようにする */
+@media (min-width: 901px) {
+  #center { display: flex; flex-direction: column; min-height: 0; }
+  body.expert #stage { height: auto; flex: 1 1 0; min-height: 0; }
+  #center .transport { flex: none; margin-bottom: 8px; }
+}
 #pv { max-width: 100%; max-height: 100%; display: block; outline: 1px solid #ffffff38; outline-offset: -1px; } /* 書き出す画面の枠が見えるように */
 
 .tools { margin: 10px 0 8px; }
