@@ -1410,3 +1410,12 @@ addEventListener('resize', () => { if (st.assets.length || st.clips.length) rend
 
 st.hist.push({ label: 'はじめ', data: snapshot() });
 st.hi = 0;
+
+// 入れ物（index.html・shell.js）から呼ぶ。モードを切り替えるときに動画を受け渡す。
+window.kiritsume = {
+  isEmpty: () => !st.assets.length && !st.clips.length && !st.busy,
+  files: () => st.assets.filter((a) => a.kind === 'video').map((a) => a.file),
+  // 別の枠から来たファイルはこの枠の File として扱われないので包み直す（中身はコピーしない）
+  load: (files) => addFiles(files.map((f) => new File([f], f.name, { type: f.type, lastModified: f.lastModified }))),
+  pause: () => pause(),
+};

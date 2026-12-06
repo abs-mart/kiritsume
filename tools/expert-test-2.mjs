@@ -9,7 +9,7 @@ const errs = []; page.on('pageerror', (e) => errs.push('PAGEERROR ' + e.message)
 page.on('console', (m) => { if (m.type() === 'error' && !/favicon/.test(m.location()?.url ?? '')) errs.push(m.text()); });
 await page.evaluateOnNewDocument(() => { delete window.showSaveFilePicker; HTMLAnchorElement.prototype.click = function () { if (this.download) window.__dl = { href: this.href, name: this.download }; }; });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-await page.goto('http://127.0.0.1:4517/expert.html', { waitUntil: 'networkidle0' });
+await page.goto('http://127.0.0.1:4517/expert.html?solo', { waitUntil: 'networkidle0' });
 await (await page.$('#file')).uploadFile(S + '/test/a.mp4', S + '/test/pic.png', S + '/test/b.mov', S + '/test/bgm.wav');
 await page.waitForSelector('#editor:not([hidden])'); await wait(2500);
 const txt = (id) => page.$eval('#' + id, (e) => e.textContent);

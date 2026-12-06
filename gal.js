@@ -100,5 +100,11 @@
     if (open) header.insertBefore(btn, open); else header.appendChild(btn);
     apply();
   };
+  // シンプルとエキスパートは同じ入れ物の中に並んでいるので、片方で切り替えたらもう片方もそろえる
+  addEventListener('storage', (e) => {
+    if (e.key !== KEY || !btn) return;
+    on = e.newValue === '1';
+    apply();
+  });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

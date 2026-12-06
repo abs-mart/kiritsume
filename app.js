@@ -651,3 +651,15 @@ addEventListener('keydown', (e) => {
   fn();
 });
 addEventListener('resize', () => { if (st.media) { render(); queueStrip(); } });
+
+// 入れ物（index.html・shell.js）から呼ぶ。モードを切り替えるときに動画を受け渡す。
+window.kiritsume = {
+  isEmpty: () => !st.file && !st.busy,
+  files: () => (st.file ? [st.file] : []),
+  load: (files) => {
+    const f = files.find((x) => /\.(mp4|mov|m4v)$/i.test(x.name) || /^video\/(mp4|quicktime|x-m4v)$/.test(x.type));
+    // 別の枠から来たファイルはこの枠の File として扱われないので包み直す（中身はコピーしない）
+    if (f) loadFile(new File([f], f.name, { type: f.type, lastModified: f.lastModified }));
+  },
+  pause: () => video.pause(),
+};

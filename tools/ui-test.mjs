@@ -12,7 +12,7 @@ await page.evaluateOnNewDocument(() => {
   delete window.showSaveFilePicker;
   HTMLAnchorElement.prototype.click = function () { window.__dl = { href: this.href, name: this.download }; };
 });
-await page.goto('http://127.0.0.1:4517/', { waitUntil: 'networkidle0' });
+await page.goto('http://127.0.0.1:4517/simple.html?solo', { waitUntil: 'networkidle0' });
 await (await page.$('#file')).uploadFile(S + '/test/a.mp4');
 await page.waitForSelector('#editor:not([hidden])');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>キリツメ</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="gal.css">
+<script src="gal.js"></script>
+<script src="mode.js"></script>
+</head>
+<body>
+<header>
+  <h1>キリツメ</h1>
+  <nav class="modeSwitch"><a href="index.html" target="_top" data-mode="simple" class="on">シンプル</a><a href="index.html#expert" target="_top" data-mode="expert">エキスパート</a></nav>
+  <span id="fileInfo"></span>
+  <button id="btnOpen" class="ghost" hidden>別の動画を開く</button>
+</header>
+
+<main>
+  <section id="drop">
+    <p class="big">動画をここにドロップ</p>
+    <p>または <button id="btnPick">ファイルを選ぶ</button></p>
+    <p class="note">mp4・mov・m4v に対応。動画はこのパソコンの中だけで処理します。</p>
+    <input id="file" type="file" accept="video/mp4,video/quicktime,.mp4,.mov,.m4v" hidden>
+  </section>
+
+  <section id="editor" hidden>
+    <div id="stage"><video id="video" playsinline preload="auto"></video></div>
+
+    <div class="row transport">
+      <button id="btnPlay" class="primary" title="スペース">再生</button>
+      <button id="btnScreenshot" title="表示中のコマをPNGで保存" disabled>スクショ保存</button>
+      <span id="time">00:00.00 / 00:00.00</span>
+      <span class="spacer"></span>
+      <button id="btnStart" title="Home　最初へ">⇤ 最初</button>
+      <button id="btnPrevKey" title="前の区切りへ">⏮ 区切り</button>
+      <button id="btnPrevFrame" title="←">◀ 1コマ</button>
+      <button id="btnNextFrame" title="→">1コマ ▶</button>
+      <button id="btnNextKey" title="次の区切りへ">区切り ⏭</button>
+      <button id="btnEnd" title="End　最後へ">最後 ⇥</button>
+    </div>
+
+    <div id="timeline">
+      <canvas id="strip"></canvas>
+      <div id="keys"></div>
+      <div id="bounds"></div>
+      <div id="sel" hidden></div>
+      <div id="head"></div>
+    </div>
+
+    <div class="row">
+      <button id="btnCut" class="primary" title="C">✂ ここでカット</button>
+      <button id="btnDel" class="danger" title="Delete" disabled>選んだ部分を削除</button>
+      <button id="btnUndo" disabled>ひとつ戻す</button>
+      <span id="selInfo" class="note"></span>
+    </div>
+    <div id="clipList"></div>
+    <p id="clipNote" class="note"></p>
+
+    <div class="panels">
+      <div class="panel">
+        <h2>音</h2>
+        <div class="row">
+          <input id="gain" type="range" min="0" max="200" step="5" value="100">
+          <span id="gainLabel">100%</span>
+          <button id="btnGainReset" class="ghost">100% に戻す</button>
+          <label><input id="mute" type="checkbox"> 音を消す</label>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>書き出し</h2>
+        <div class="row modes">
+          <label><input type="radio" name="mode" value="lossless"> 無劣化</label>
+          <label><input type="radio" name="mode" value="mp4" checked> mp4 に作り直す</label>
+        </div>
+        <p id="modeNote" class="note"></p>
+        <div class="row">
+          <button id="btnExport" class="primary">書き出す</button>
+          <button id="btnCancel" hidden>中止</button>
+          <span id="outInfo"></span>
+        </div>
+        <progress id="progress" value="0" max="1" hidden></progress>
+      </div>
+    </div>
+  </section>
+  <p id="msg" role="status"></p>
+</main>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

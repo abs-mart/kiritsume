@@ -8,11 +8,12 @@
 <link rel="stylesheet" href="expert.css">
 <link rel="stylesheet" href="gal.css">
 <script src="gal.js"></script>
+<script src="mode.js"></script>
 </head>
 <body class="expert">
 <header>
   <h1>キリツメ</h1>
-  <nav class="modeSwitch"><a href="index.html">シンプル</a><a href="expert.html" class="on">エキスパート</a></nav>
+  <nav class="modeSwitch"><a href="index.html" target="_top" data-mode="simple">シンプル</a><a href="index.html#expert" target="_top" data-mode="expert" class="on">エキスパート</a></nav>
   <span id="fileInfo"></span>
   <label id="ratioBox" hidden>比率
     <select id="ratio" title="書き出す画面の縦横の比率。合わない動画は黒い余白つきで収まります（「動き」の拡大で余白を消せます）">

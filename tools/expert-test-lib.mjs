@@ -10,7 +10,7 @@ export async function start(S, files = ['a.mp4', 'pic.png', 'b.mov', 'bgm.wav'])
   page.on('pageerror', (e) => errs.push('PAGEERROR ' + e.message));
   page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !/favicon/.test(m.location()?.url ?? '')) errs.push(m.text()); });
   await page.evaluateOnNewDocument(() => { delete window.showSaveFilePicker; HTMLAnchorElement.prototype.click = function () { if (this.download) window.__dl = { href: this.href, name: this.download }; }; });
-  await page.goto('http://127.0.0.1:4517/expert.html', { waitUntil: 'networkidle0' });
+  await page.goto('http://127.0.0.1:4517/expert.html?solo', { waitUntil: 'networkidle0' });
   await (await page.$('#file')).uploadFile(...files.map((f) => `${S}/test/${f}`));
   await page.waitForSelector('#editor:not([hidden])'); await wait(2500);
   const mid = async (id) => { const b = await (await page.$(id)).boundingBox(); return b.y + b.height / 2; };
