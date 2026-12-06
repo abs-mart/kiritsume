@@ -2,11 +2,9 @@
 
 /* スイッチ（ふだんの見た目のとき） */
 #galToggle { flex: none; border-radius: 999px; padding: 4px 14px; font-size: 13px; font-weight: 700; }
-/* スマホ幅：上の帯に入りきらないときは2段に折り返す（スイッチが画面の外に出ないように） */
-@media (max-width: 600px) {
-  header { flex-wrap: wrap; row-gap: 8px; }
-  header h1 { white-space: nowrap; }
-}
+/* 上の帯に入りきらないときは2段に折り返す（スイッチが画面の外に出ないように。入りきる幅では何も変わらない） */
+header { flex-wrap: wrap; row-gap: 8px; }
+header h1 { white-space: nowrap; }
 
 html.gal {
   --bg: #fff4f9; --panel: #ffffff; --line: #ffc2dc; --text: #4a2238; --sub: #b0668b;
@@ -27,7 +25,7 @@ html.gal body {
 html.gal header { background: linear-gradient(90deg, #ff8cc6, #ffb0d9); border-bottom: 0; color: #fff; }
 html.gal h1 { font-size: 20px; text-shadow: 0 2px 0 #e0559a; }
 html.gal h1::after { content: " ♡"; }
-html.gal #fileInfo, html.gal #ratioBox, html.gal #fpsBox { color: #fff; }
+html.gal #fileInfo, html.gal #ratioBox, html.gal #fpsBox, html.gal .projBtns { color: #fff; }
 html.gal .modeSwitch { border-color: #fff; border-radius: 999px; }
 html.gal .modeSwitch a { color: #fff; }
 html.gal .modeSwitch a.on { background: #fff; color: #ff4fa3; }
@@ -81,3 +79,5 @@ html.gal body.expert .clip.a { border-color: #6cc29d; background: #dcf4e8; }
 html.gal body.expert .track.txt .clip { border-color: #e3b84a; background: #fff1c9; }
 html.gal body.expert #trackS .clip { border-color: #b99be0; background: #efe6ff; }
 html.gal body.expert .clip.sel { border-color: var(--sel); }
+/* プロジェクトの画面：白い背景では黄色が読みにくいので濃いピンクに */
+html.gal .projDlg .warn, html.gal .projList .diff .mark, html.gal .projList .diff .sz { color: #d2337f; }
